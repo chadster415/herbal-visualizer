@@ -10,6 +10,7 @@ import { InferredTasteModal } from './InferredTasteModal';
 import { ContraindicationsModal } from './ContraindicationsModal';
 import { CONTRAINDICATIONS } from '@/lib/contraindications-manifest';
 import { HerbImageUpload } from './HerbImageUpload';
+import { HerbNotesSection } from './HerbNotesSection';
 import { MM_MATERIA_MEDICA } from '@/lib/mm-materia-medica';
 import { SupplementDetail } from './SupplementDetail';
 import { FlowerEssenceDetail } from './FlowerEssenceDetail';
@@ -403,7 +404,7 @@ function HerbDetailPanel({
   const [mentalPictureData, setMentalPictureData] = useState<{ mental_picture: string; keywords: string[] } | null>(null);
   const [keywordsExpanded, setKeywordsExpanded] = useState(false);
   const [sectionsOpen, setSectionsOpen] = useState({
-    tags: true,
+    notes: true, tags: true,
     primaryActions: true, secondaryActions: true, mentalPicture: true,
     constituentProfile: true, constituents: true, disorders: true, pairings: true,
     contraindications: true, mmMateriaMedica: true, herbContraindications: true,
@@ -442,7 +443,7 @@ function HerbDetailPanel({
 
   // Reset per-herb UI state when the herb changes
   useEffect(() => {
-    setSectionsOpen({ tags: true, primaryActions: true, secondaryActions: true, mentalPicture: true, constituentProfile: true, constituents: true, disorders: true, pairings: true, contraindications: true, mmMateriaMedica: true, herbContraindications: true, classNotes: true, sourceNotes: true, recipes: true, stock: true });
+    setSectionsOpen({ notes: true, tags: true, primaryActions: true, secondaryActions: true, mentalPicture: true, constituentProfile: true, constituents: true, disorders: true, pairings: true, contraindications: true, mmMateriaMedica: true, herbContraindications: true, classNotes: true, sourceNotes: true, recipes: true, stock: true });
     setAlternatesOpen(false);
     setMentalPictureData(null);
     setKeywordsExpanded(false);
@@ -927,6 +928,7 @@ function HerbDetailPanel({
       {/* Section nav + expand/collapse all */}
       <div className="flex flex-wrap gap-1.5 mb-2 text-xs">
         {[
+          ...(isLoggedIn ? [{ key: 'notes' as const, label: 'My Notes', pink: false }] : []),
           ...(isLoggedIn ? [{ key: 'tags' as const, label: 'My Tags', pink: false }] : []),
           { key: 'primaryActions' as const, label: 'Primary Actions', pink: false },
           ...(herb.herb_secondary_actions.length > 0 ? [{ key: 'secondaryActions' as const, label: 'Secondary Actions', pink: false }] : []),
@@ -962,7 +964,7 @@ function HerbDetailPanel({
         <button
           onClick={() => {
             const allOpen = Object.values(sectionsOpen).every(Boolean);
-            setSectionsOpen({ tags: !allOpen, primaryActions: !allOpen, secondaryActions: !allOpen, mentalPicture: !allOpen, constituentProfile: !allOpen, constituents: !allOpen, disorders: !allOpen, pairings: !allOpen, contraindications: !allOpen, mmMateriaMedica: !allOpen, herbContraindications: !allOpen, classNotes: !allOpen, sourceNotes: !allOpen, recipes: !allOpen, stock: !allOpen });
+            setSectionsOpen({ notes: !allOpen, tags: !allOpen, primaryActions: !allOpen, secondaryActions: !allOpen, mentalPicture: !allOpen, constituentProfile: !allOpen, constituents: !allOpen, disorders: !allOpen, pairings: !allOpen, contraindications: !allOpen, mmMateriaMedica: !allOpen, herbContraindications: !allOpen, classNotes: !allOpen, sourceNotes: !allOpen, recipes: !allOpen, stock: !allOpen });
           }}
           className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-gray-300 text-xs text-gray-500 hover:border-gray-400 hover:text-gray-700 transition-colors"
         >
@@ -972,6 +974,14 @@ function HerbDetailPanel({
           {Object.values(sectionsOpen).every(Boolean) ? 'Collapse all' : 'Expand all'}
         </button>
       </div>
+
+      {/* My Notes */}
+      {isLoggedIn && (
+        <div className="mb-6" ref={(el) => { sectionRefs.current.notes = el; }}>
+          <SectionHeader title="My Notes" open={sectionsOpen.notes} onToggle={() => toggleSection('notes')} />
+          {sectionsOpen.notes && <HerbNotesSection key={herb.id} herbId={herb.id} herbName={herb.common_name} />}
+        </div>
+      )}
 
       {/* My Tags */}
       {isLoggedIn && (
@@ -2166,6 +2176,7 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
   const [classNoteSnippets, setClassNoteSnippets] = useState<ClassNoteSnippet[]>([]);
   const [keywordHerbIds, setKeywordHerbIds] = useState<Set<number>>(new Set());
   const [keywordLabels, setKeywordLabels] = useState<Map<number, string[]>>(new Map());
+  const [noteMatchHerbIds, setNoteMatchHerbIds] = useState<Set<number>>(new Set());
 
   // constituent_id → array of herb refs (for tooltip & existing Constituents section)
   const [constituentIndex, setConstituentIndex] = useState<Map<number, ConstituentHerbRef[]>>(new Map());
@@ -2313,12 +2324,16 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
   // Keyword search: query herb_keywords + class_note_snippets when searchTerm changes
   useEffect(() => {
     const term = searchTerm.trim();
-    if (term.length < 2) { setKeywordHerbIds(new Set()); setKeywordLabels(new Map()); return; }
+    if (term.length < 2) { setKeywordHerbIds(new Set()); setKeywordLabels(new Map()); setNoteMatchHerbIds(new Set()); return; }
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     Promise.all([
       supabase.from('herb_keywords').select('herb_id, keyword').ilike('keyword', `%${term}%`),
       supabase.from('class_note_snippets').select('herb_id, snippet_text').ilike('snippet_text', `%${term}%`),
-    ]).then(([{ data: kw }, { data: sn }]) => {
+      // Personal notes: RLS limits this to the logged-in user's own rows
+      isLoggedIn
+        ? supabase.from('user_herb_notes').select('herb_id, plain_text').ilike('plain_text', `%${term}%`)
+        : Promise.resolve({ data: [] as { herb_id: number; plain_text: string }[] }),
+    ]).then(([{ data: kw }, { data: sn }, { data: notes }]) => {
       const labels = new Map<number, string[]>();
       // keyword matches: use the keyword itself as the label
       for (const row of (kw ?? []) as { herb_id: number; keyword: string }[]) {
@@ -2332,10 +2347,20 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
         const existing = labels.get(row.herb_id) ?? [];
         labels.set(row.herb_id, [...new Set([...existing, ...words])]);
       }
+      // personal note matches: same word extraction as snippets, flagged separately for the chip
+      const noteIds = new Set<number>();
+      for (const row of (notes ?? []) as { herb_id: number; plain_text: string }[]) {
+        noteIds.add(row.herb_id);
+        const matches = row.plain_text.match(new RegExp(`\\w*${escaped}\\w*`, 'gi')) ?? [];
+        const words = [...new Set(matches.map(m => m.trim()).filter(Boolean))];
+        const existing = labels.get(row.herb_id) ?? [];
+        labels.set(row.herb_id, [...new Set([...existing, ...words])]);
+      }
       setKeywordHerbIds(new Set(labels.keys()));
       setKeywordLabels(labels);
+      setNoteMatchHerbIds(noteIds);
     });
-  }, [searchTerm]);
+  }, [searchTerm, isLoggedIn]);
 
   // Fetch class note snippets whenever the selected herb changes
   useEffect(() => {
@@ -2845,7 +2870,7 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
             <>
               <div className="pt-3 pb-1 px-1">
                 <div className="border-t border-amber-200 mb-2" />
-                <p className="text-xs font-semibold text-amber-600 uppercase tracking-widest">Found in class notes</p>
+                <p className="text-xs font-semibold text-amber-600 uppercase tracking-widest">{noteMatchHerbIds.size > 0 ? 'Found in notes' : 'Found in class notes'}</p>
               </div>
               {keywordMatchedHerbs.map((herb, kwIdx) => (
                 <button
@@ -2877,8 +2902,13 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
                       <div className="font-semibold text-gray-900 text-sm">{herb.common_name}{herb.plant_part ? ` (${herb.plant_part})` : ''}</div>
                       <div className="text-xs italic text-gray-500">{herb.latin_name}</div>
                     </div>
-                    {(keywordLabels.get(herb.id) ?? []).length > 0 && (
+                    {((keywordLabels.get(herb.id) ?? []).length > 0 || noteMatchHerbIds.has(herb.id)) && (
                       <div className="flex flex-wrap gap-1 justify-end shrink-0 pt-0.5">
+                        {noteMatchHerbIds.has(herb.id) && (
+                          <span className="text-[10px] text-rose-700 bg-rose-50 border border-rose-300 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                            my notes
+                          </span>
+                        )}
                         {(keywordLabels.get(herb.id) ?? []).slice(0, 3).map((kw) => (
                           <span key={kw} className="text-[10px] text-amber-700 bg-white border border-amber-300 px-1.5 py-0.5 rounded-full whitespace-nowrap">
                             {kw}

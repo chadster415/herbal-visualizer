@@ -213,6 +213,8 @@ herbal-visualizer/
     END IF;
   END $$;
   ```
+- **Per-user tables (`user_*`) are the exception to the template above** - never add `anon_read USING (true)`. Use four owner-only policies (select/insert/update/delete with `auth.uid() = user_id`), and grant to `authenticated`, not `anon`. Reference: `480_user_herb_notes.sql`. Current per-user tables: `user_inventory`, `user_tags`, `user_herb_tag_assignments`, `user_herb_notes`
+- **Herb merges must re-point per-user rows before deleting the losing herb** - every `user_*` table has `herb_id ... ON DELETE CASCADE`, so `DELETE FROM herbs` silently destroys that user data. Before the delete, `UPDATE` each `user_*` table's `herb_id` to the surviving herb. When the user already has a row for the surviving herb (UNIQUE on `user_id, herb_id`), combine instead: for `user_herb_notes` append the losing herb's `content_html`/`plain_text` to the survivor's; for `user_inventory` keep `in_stock = a OR b` and concatenate `notes`; for tag assignments just delete the duplicate. Check `SELECT tablename FROM pg_tables WHERE schemaname='herbal' AND tablename LIKE 'user_%'` for the current list
 
 ## Common Migration Pattern: Add Herbs to a Body System
 
@@ -554,12 +556,13 @@ Also add `newSection: true/!allOpen` to every `setSectionsOpen({...})` literal i
 PGPASSWORD=postgres /opt/homebrew/Cellar/libpq/18.6/bin/pg_dump \
   -h 127.0.0.1 -p 54322 -U postgres -d postgres \
   --schema=herbal --no-owner --clean --if-exists \
-  --exclude-table=user_inventory \
+  --exclude-table='herbal.user_*' \
   --file="supabase/backups/YYYYMMDD_HHMMSS_description.sql"
 ```
 Notes:
 - Omit `--no-acl` so that GRANT statements are included — required when restoring to prod.
-- Always exclude `user_inventory` — prod has real user data with a different auth user_id than localhost; restoring it would break the prod user's herb inventory.
+- Always exclude every `user_*` table (inventory, tags, tag assignments, personal herb notes) - prod has real user data with a different auth user_id than localhost; restoring these would wipe or break the prod user's data.
+- The exclude pattern must be schema-qualified (`herbal.user_*`). A bare `user_inventory` or `user_*` silently matches nothing, and backups made before 2026-11-29 do include the user tables.
 
 ## Restore to prod
 ```bash
