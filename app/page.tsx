@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { isFeatureVisible, type FeatureKey } from '@/lib/features';
 import { encodeNavToSearch, decodeSearchToNav } from '@/lib/deepLink';
@@ -28,6 +29,7 @@ import { useModalState } from '@/lib/useModalState';
 import {
   AcademicCapIcon,
   ArrowLeftIcon,
+  ArrowRightStartOnRectangleIcon,
   BeakerIcon,
   ChevronDownIcon,
   ClipboardDocumentListIcon,
@@ -654,13 +656,23 @@ export default function Home() {
           <div className="relative">
             <div className="absolute right-0 flex items-center gap-3" style={{ bottom: 'calc(100% + 10px)' }}>
               {isLoggedIn ? (
-                <button
-                  onClick={() => supabase.auth.signOut()}
-                  className="text-xs text-green-700 hover:text-green-900 font-medium transition-colors"
-                  title={userEmail ?? ''}
-                >
-                  Sign out
-                </button>
+                <div className="flex items-center gap-1">
+                  <Link
+                    href="/account"
+                    className="text-xs text-green-700 hover:text-green-900 hover:underline font-medium transition-colors max-w-[12rem] truncate"
+                    title="Account and data"
+                  >
+                    {userEmail ?? 'Account'}
+                  </Link>
+                  <button
+                    onClick={() => supabase.auth.signOut()}
+                    className="p-1 rounded-lg text-green-600 hover:text-green-900 hover:bg-green-100 transition-colors"
+                    title="Sign out"
+                    aria-label="Sign out"
+                  >
+                    <ArrowRightStartOnRectangleIcon className="w-5 h-5" />
+                  </button>
+                </div>
               ) : (
                 <button
                   onClick={() => setLoginOpen(true)}
