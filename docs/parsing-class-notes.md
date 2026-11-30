@@ -312,6 +312,24 @@ Only insert rows for ailment keywords that are genuinely new to this class.
 
 ---
 
+## Step 5a - Extract ailment patterns (differentiated strategies)
+
+Look for notes that split one ailment into **patterns / presentations / types**, each with its own herbs and guidance. Typical shapes: a heading like "Herbal Support for Sleep - Three Patterns", or bullets like "**Pattern 1: Tension, Irritability, Overactive Mind** - Skullcap, Blue Vervain...; small frequent doses...".
+
+Each pattern becomes one `ailment_patterns` row plus one `ailment_pattern_herbs` row per herb. These show up as the "Which pattern fits?" cards on the class-notes ailment page.
+
+- `ailment_keyword`: must be an existing (or same-migration) `ailment` keyword from `herb_keywords`, e.g. `sleep support`. Check with `SELECT DISTINCT keyword FROM herbal.herb_keywords WHERE category='ailment'`
+- `name`: the pattern label without the "Pattern N:" prefix
+- `guidance`: the pattern-wide how-to (dosing, timing, duration)
+- `class_name`: same value as the snippets
+- `sort_order`: the pattern's order in the notes
+- `ailment_pattern_herbs.note`: herb-specific qualifiers inside the pattern (e.g. Hops: "Best for warm/tense types; less suited to cold/depleted"). Leave NULL when there isn't one
+- Every pattern herb should also have an `ailment` keyword row for that ailment, otherwise it won't appear in the ailment's herb list
+
+Reference migration: `481_ailment_patterns.sql` (Sleep Support). Use `ON CONFLICT (ailment_keyword, name) DO NOTHING` and `ON CONFLICT (pattern_id, herb_id) DO NOTHING`, looking up pattern ids by `(ailment_keyword, name)`.
+
+---
+
 ## Step 6 — Write the migration
 
 Use this guard at the top of the snippets INSERT block to make the migration re-runnable:
@@ -450,6 +468,7 @@ END $$;
 - [ ] Extracted clinically meaningful keywords only
 - [ ] Queried `ailment_search_terms` to identify which ailment keywords are new
 - [ ] Wrote synonyms for every new ailment keyword (3–6 per keyword)
+- [ ] Scanned for pattern / presentation splits of an ailment and wrote `ailment_patterns` + `ailment_pattern_herbs` rows (Step 5a)
 - [ ] Migration file named `{N}_class_{nn}_{slug}_data.sql`
 - [ ] Guard block checks by class_name
 - [ ] Normalisations listed in migration header comments

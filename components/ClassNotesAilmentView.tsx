@@ -28,6 +28,26 @@ function highlightName(text: string, terms: string[]): ReactNode[] {
   });
 }
 
+type Temperature = 'warming' | 'cooling' | 'neutral';
+
+// Herb bubble colors by temperature (matches the app's 🔥 / ❄️ energetics)
+function warmthPillClass(t: Temperature, inferred: boolean): string {
+  const base = t === 'warming'
+    ? 'bg-orange-100 text-orange-800 border-orange-300 hover:bg-orange-200'
+    : t === 'cooling'
+      ? 'bg-sky-100 text-sky-800 border-sky-300 hover:bg-sky-200'
+      : 'bg-green-100 text-green-800 border-green-200 hover:bg-green-200';
+  return `${base} ${inferred ? 'border-dashed' : ''}`;
+}
+
+interface AilmentPattern {
+  id: number;
+  name: string;
+  guidance: string | null;
+  class_name: string | null;
+  herbs: { herb_id: number; note: string | null; sort_order: number }[];
+}
+
 interface AilmentEntry {
   keyword: string;
   herbIds: number[];
@@ -41,6 +61,8 @@ interface HerbSummary {
   plant_part: string | null;
   synonyms: string[] | null;
   class_notes_synopsis: string | null;
+  temperature: Temperature;
+  temperature_inferred: boolean;
 }
 
 interface SupplementSummary {
@@ -66,6 +88,7 @@ interface DetailData {
   supplements: SupplementSummary[];
   snippetsByHerb: Map<number, ClassNoteSnippet[]>;
   snippetsBySupplement: Map<number, ClassNoteSnippet[]>;
+  patterns: AilmentPattern[];
 }
 
 interface ClassNotesAilmentViewProps {
@@ -89,6 +112,7 @@ export function ClassNotesAilmentView({
   const [detailLoading, setDetailLoading] = useState(false);
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
+  const [selectedPatternId, setSelectedPatternId] = useState<number | null>(null);
   const detailPanelRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -116,18 +140,19 @@ export function ClassNotesAilmentView({
   }, []);
 
   useEffect(() => {
+    setSelectedPatternId(null);
     if (!selectedAilmentKeyword) { setDetail(null); return; }
     const entry = ailments.find((a) => a.keyword === selectedAilmentKeyword);
     const herbIds = entry?.herbIds ?? [];
     const supplementIds = entry?.supplementIds ?? [];
     if (herbIds.length === 0 && supplementIds.length === 0) {
-      setDetail({ herbs: [], supplements: [], snippetsByHerb: new Map(), snippetsBySupplement: new Map() });
+      setDetail({ herbs: [], supplements: [], snippetsByHerb: new Map(), snippetsBySupplement: new Map(), patterns: [] });
       return;
     }
     setDetailLoading(true);
     Promise.all([
       herbIds.length > 0
-        ? supabase.from('herbs').select('id, common_name, latin_name, plant_part, synonyms, class_notes_synopsis').in('id', herbIds).order('common_name')
+        ? supabase.from('herbs').select('id, common_name, latin_name, plant_part, synonyms, class_notes_synopsis, temperature, temperature_inferred').in('id', herbIds).order('common_name')
         : Promise.resolve({ data: [] }),
       supplementIds.length > 0
         ? supabase.from('supplements').select('id, name, category').in('id', supplementIds).order('name')
@@ -138,7 +163,12 @@ export function ClassNotesAilmentView({
       supplementIds.length > 0
         ? supabase.from('class_note_snippets').select('*').in('supplement_id', supplementIds).order('note_type').order('sort_order')
         : Promise.resolve({ data: [] }),
-    ]).then(([{ data: herbData }, { data: suppData }, { data: herbSnippets }, { data: suppSnippets }]) => {
+      supabase
+        .from('ailment_patterns')
+        .select('id, name, guidance, class_name, sort_order, ailment_pattern_herbs ( herb_id, note, sort_order )')
+        .eq('ailment_keyword', selectedAilmentKeyword)
+        .order('sort_order'),
+    ]).then(([{ data: herbData }, { data: suppData }, { data: herbSnippets }, { data: suppSnippets }, { data: patternData }]) => {
       const snippetsByHerb = new Map<number, ClassNoteSnippet[]>();
       for (const s of (herbSnippets ?? []) as ClassNoteSnippet[]) {
         if (s.herb_id == null) continue;
@@ -156,6 +186,14 @@ export function ClassNotesAilmentView({
         supplements: (suppData ?? []) as SupplementSummary[],
         snippetsByHerb,
         snippetsBySupplement,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        patterns: ((patternData ?? []) as any[]).map((p) => ({
+          id: p.id,
+          name: p.name,
+          guidance: p.guidance,
+          class_name: p.class_name,
+          herbs: [...(p.ailment_pattern_herbs ?? [])].sort((a, b) => a.sort_order - b.sort_order),
+        })),
       });
       setDetailLoading(false);
     });
@@ -204,6 +242,12 @@ export function ClassNotesAilmentView({
     : ailments;
 
   const totalCount = (a: AilmentEntry) => a.herbIds.length + a.supplementIds.length;
+
+  const selectedPattern = detail?.patterns.find((p) => p.id === selectedPatternId) ?? null;
+  const patternHerbIds = selectedPattern ? new Set(selectedPattern.herbs.map((h) => h.herb_id)) : null;
+  const herbById = new Map((detail?.herbs ?? []).map((h) => [h.id, h]));
+  const visibleHerbs = (detail?.herbs ?? []).filter((h) => !patternHerbIds || patternHerbIds.has(h.id));
+  const visibleSupplements = patternHerbIds ? [] : (detail?.supplements ?? []);
 
   if (loading) {
     return <div className="text-center py-8 text-gray-400">Loading class notes…</div>;
@@ -278,27 +322,121 @@ export function ClassNotesAilmentView({
               </div>
             </div>
 
-            {/* Herb + supplement pills nav */}
+            {/* Pattern picker */}
+            {!detailLoading && detail && detail.patterns.length > 0 && (
+              <div className="mb-6">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-2">Which pattern fits?</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+                  {detail.patterns.map((p) => {
+                    const active = p.id === selectedPatternId;
+                    return (
+                      <button
+                        key={p.id}
+                        onClick={() => setSelectedPatternId(active ? null : p.id)}
+                        aria-pressed={active}
+                        className={`text-left rounded-lg border px-3 py-2.5 transition-all ${
+                          active
+                            ? 'bg-violet-100 border-violet-400 ring-2 ring-violet-300'
+                            : 'bg-violet-50/50 border-violet-200 hover:bg-violet-100 hover:border-violet-300'
+                        }`}
+                      >
+                        <div className="text-sm font-semibold text-violet-900">{p.name}</div>
+                        <div className="text-xs text-violet-600 mt-0.5">{p.herbs.length} herb{p.herbs.length !== 1 ? 's' : ''}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedPattern && (
+                  <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50/60 px-4 py-3">
+                    <div className="flex items-start justify-between gap-3 flex-wrap mb-2">
+                      <h3 className="text-base font-semibold text-violet-900">{selectedPattern.name}</h3>
+                      {selectedPattern.class_name && (
+                        <span className="text-xs text-violet-500">{selectedPattern.class_name}</span>
+                      )}
+                    </div>
+                    {selectedPattern.guidance && (
+                      <p className="text-sm text-gray-700 mb-2"><span className="font-medium">How to use:</span> {selectedPattern.guidance}</p>
+                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedPattern.herbs.map((ph) => {
+                        const herb = herbById.get(ph.herb_id);
+                        return herb ? (
+                          <button
+                            key={ph.herb_id}
+                            onClick={() => scrollToSection(`herb-${herb.id}`)}
+                            title={`${herb.temperature}${herb.temperature_inferred ? ' (inferred)' : ''}${ph.note ? ` - ${ph.note}` : ''}`}
+                            className={`text-xs px-2.5 py-1 rounded-full border transition-all whitespace-nowrap font-medium ${warmthPillClass(herb.temperature, herb.temperature_inferred)}`}
+                          >
+                            {herb.common_name}{herb.plant_part ? ` (${herb.plant_part})` : ''}{ph.note ? ' *' : ''}
+                          </button>
+                        ) : (
+                          <button
+                            key={ph.herb_id}
+                            onClick={() => onHerbClick(ph.herb_id)}
+                            className="text-xs px-2.5 py-1 rounded-full border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100 transition-all whitespace-nowrap font-medium"
+                          >
+                            Herb #{ph.herb_id}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedPattern.herbs.some((ph) => ph.note) && (
+                      <ul className="mt-2 space-y-0.5">
+                        {selectedPattern.herbs.filter((ph) => ph.note).map((ph) => (
+                          <li key={ph.herb_id} className="text-xs text-gray-600">
+                            <span className="font-medium text-gray-700">* {herbById.get(ph.herb_id)?.common_name ?? `Herb #${ph.herb_id}`}:</span> {ph.note}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Herb + supplement pills nav (herbs colored by temperature) */}
             {!detailLoading && detail && (detail.herbs.length + detail.supplements.length) > 1 && (
-              <div className="flex flex-wrap gap-1.5 mb-5">
-                {detail.herbs.map((herb) => (
-                  <button
-                    key={`pill-herb-${herb.id}`}
-                    onClick={() => scrollToSection(`herb-${herb.id}`)}
-                    className="text-xs px-2.5 py-1 rounded-full bg-green-100 text-green-800 border border-green-200 hover:bg-green-200 transition-all whitespace-nowrap font-medium"
-                  >
-                    {herb.common_name}{herb.plant_part ? ` (${herb.plant_part})` : ''}
-                  </button>
-                ))}
-                {detail.supplements.map((supp) => (
-                  <button
-                    key={`pill-supp-${supp.id}`}
-                    onClick={() => scrollToSection(`supp-${supp.id}`)}
-                    className="text-xs px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 hover:bg-indigo-200 transition-all whitespace-nowrap font-medium"
-                  >
-                    {supp.name}
-                  </button>
-                ))}
+              <div className="mb-5">
+                <div className="flex flex-wrap gap-1.5">
+                  {detail.herbs.map((herb) => {
+                    const dimmed = !!patternHerbIds && !patternHerbIds.has(herb.id);
+                    return (
+                      <button
+                        key={`pill-herb-${herb.id}`}
+                        onClick={() => scrollToSection(`herb-${herb.id}`)}
+                        disabled={dimmed}
+                        title={`${herb.temperature}${herb.temperature_inferred ? ' (inferred)' : ''}`}
+                        className={`text-xs px-2.5 py-1 rounded-full border transition-all whitespace-nowrap font-medium ${warmthPillClass(herb.temperature, herb.temperature_inferred)} ${dimmed ? 'opacity-30 cursor-default' : ''}`}
+                      >
+                        {herb.common_name}{herb.plant_part ? ` (${herb.plant_part})` : ''}
+                      </button>
+                    );
+                  })}
+                  {detail.supplements.map((supp) => (
+                    <button
+                      key={`pill-supp-${supp.id}`}
+                      onClick={() => scrollToSection(`supp-${supp.id}`)}
+                      disabled={!!patternHerbIds}
+                      className={`text-xs px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 hover:bg-indigo-200 transition-all whitespace-nowrap font-medium ${patternHerbIds ? 'opacity-30 cursor-default' : ''}`}
+                    >
+                      {supp.name}
+                    </button>
+                  ))}
+                </div>
+                {detail.herbs.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-gray-500">
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-orange-200 border border-orange-300" /> warming</span>
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-sky-200 border border-sky-300" /> cooling</span>
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-green-200 border border-green-300" /> neutral</span>
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full border border-dashed border-gray-400" /> inferred</span>
+                    {selectedPattern && (
+                      <button onClick={() => setSelectedPatternId(null)} className="ml-auto text-violet-600 hover:text-violet-800 hover:underline">
+                        Showing {visibleHerbs.length} of {detail.herbs.length + detail.supplements.length} - show all
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -308,8 +446,8 @@ export function ClassNotesAilmentView({
               <p className="text-gray-400 italic">No entries found for this ailment.</p>
             ) : (
               <div className="space-y-5">
-                {detail?.herbs.map((herb) => {
-                  const snippets = detail.snippetsByHerb.get(herb.id) ?? [];
+                {visibleHerbs.map((herb) => {
+                  const snippets = detail?.snippetsByHerb.get(herb.id) ?? [];
                   const key = `herb-${herb.id}`;
                   const isOpen = !collapsedSections.has(key);
                   return (
@@ -359,8 +497,8 @@ export function ClassNotesAilmentView({
                   );
                 })}
 
-                {detail?.supplements.map((supp) => {
-                  const snippets = detail.snippetsBySupplement.get(supp.id) ?? [];
+                {visibleSupplements.map((supp) => {
+                  const snippets = detail?.snippetsBySupplement.get(supp.id) ?? [];
                   const key = `supp-${supp.id}`;
                   const isOpen = !collapsedSections.has(key);
                   return (
