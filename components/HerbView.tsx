@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { PairingsView } from './PairingsView';
 import { LinkIcon, CameraIcon, ChevronDownIcon } from '@heroicons/react/24/outline';
 import { supabase } from '@/lib/supabase';
@@ -2177,6 +2177,7 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
   const [keywordHerbIds, setKeywordHerbIds] = useState<Set<number>>(new Set());
   const [keywordLabels, setKeywordLabels] = useState<Map<number, string[]>>(new Map());
   const [noteMatchHerbIds, setNoteMatchHerbIds] = useState<Set<number>>(new Set());
+  const [symptomPictureLabels, setSymptomPictureLabels] = useState<Map<number, string[]>>(new Map());
 
   // constituent_id → array of herb refs (for tooltip & existing Constituents section)
   const [constituentIndex, setConstituentIndex] = useState<Map<number, ConstituentHerbRef[]>>(new Map());
@@ -2255,8 +2256,9 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
     return !term || e.name.toLowerCase().includes(term) || (e.latin_name ?? '').toLowerCase().includes(term);
   });
 
-  // Herbs matched via herb_keywords but not already in filteredHerbs
-  const keywordMatchedHerbs = searchTerm.trim().length >= 2
+  // Herbs matched via herb_keywords / class notes / personal notes / symptom picture but not already in filteredHerbs.
+  // Ordered so notes/keyword matches come first, then symptom-picture-only matches (rendered under their own header).
+  const allKeywordMatchedHerbs = searchTerm.trim().length >= 2
     ? herbs.filter((h) => {
         if (!includeTCM && h.is_tcm) return false;
         if (!keywordHerbIds.has(h.id)) return false;
@@ -2266,6 +2268,9 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
         return !nameMatches;
       })
     : [];
+  const notesMatchedHerbs = allKeywordMatchedHerbs.filter((h) => keywordLabels.has(h.id) || noteMatchHerbIds.has(h.id));
+  const symptomPictureOnlyHerbs = allKeywordMatchedHerbs.filter((h) => !keywordLabels.has(h.id) && !noteMatchHerbIds.has(h.id));
+  const keywordMatchedHerbs = [...notesMatchedHerbs, ...symptomPictureOnlyHerbs];
 
   useEffect(() => {
     if (highlightedIndex < 0) return;
@@ -2324,16 +2329,17 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
   // Keyword search: query herb_keywords + class_note_snippets when searchTerm changes
   useEffect(() => {
     const term = searchTerm.trim();
-    if (term.length < 2) { setKeywordHerbIds(new Set()); setKeywordLabels(new Map()); setNoteMatchHerbIds(new Set()); return; }
+    if (term.length < 2) { setKeywordHerbIds(new Set()); setKeywordLabels(new Map()); setSymptomPictureLabels(new Map()); setNoteMatchHerbIds(new Set()); return; }
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     Promise.all([
       supabase.from('herb_keywords').select('herb_id, keyword').ilike('keyword', `%${term}%`),
       supabase.from('class_note_snippets').select('herb_id, snippet_text').ilike('snippet_text', `%${term}%`),
+      supabase.from('herb_mental_pictures').select('herb_id, mental_picture').ilike('mental_picture', `%${term}%`),
       // Personal notes: RLS limits this to the logged-in user's own rows
       isLoggedIn
         ? supabase.from('user_herb_notes').select('herb_id, plain_text').ilike('plain_text', `%${term}%`)
         : Promise.resolve({ data: [] as { herb_id: number; plain_text: string }[] }),
-    ]).then(([{ data: kw }, { data: sn }, { data: notes }]) => {
+    ]).then(([{ data: kw }, { data: sn }, { data: mp }, { data: notes }]) => {
       const labels = new Map<number, string[]>();
       // keyword matches: use the keyword itself as the label
       for (const row of (kw ?? []) as { herb_id: number; keyword: string }[]) {
@@ -2347,6 +2353,13 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
         const existing = labels.get(row.herb_id) ?? [];
         labels.set(row.herb_id, [...new Set([...existing, ...words])]);
       }
+      // symptom picture matches: kept in a separate label map so they get their own section
+      const spLabels = new Map<number, string[]>();
+      for (const row of (mp ?? []) as { herb_id: number; mental_picture: string }[]) {
+        const matches = row.mental_picture.match(new RegExp(`\\w*${escaped}\\w*`, 'gi')) ?? [];
+        const words = [...new Set(matches.map(m => m.trim()).filter(Boolean))];
+        spLabels.set(row.herb_id, words);
+      }
       // personal note matches: same word extraction as snippets, flagged separately for the chip
       const noteIds = new Set<number>();
       for (const row of (notes ?? []) as { herb_id: number; plain_text: string }[]) {
@@ -2356,8 +2369,9 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
         const existing = labels.get(row.herb_id) ?? [];
         labels.set(row.herb_id, [...new Set([...existing, ...words])]);
       }
-      setKeywordHerbIds(new Set(labels.keys()));
+      setKeywordHerbIds(new Set([...labels.keys(), ...spLabels.keys()]));
       setKeywordLabels(labels);
+      setSymptomPictureLabels(spLabels);
       setNoteMatchHerbIds(noteIds);
     });
   }, [searchTerm, isLoggedIn]);
@@ -2865,14 +2879,17 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
             </div>
           ))}
 
-          {/* Keyword-matched herbs from class notes */}
-          {keywordMatchedHerbs.length > 0 && (
-            <>
+          {/* Keyword-matched herbs: class notes / personal notes first, then symptom-picture-only matches */}
+          {[
+            { key: 'notes', herbs: notesMatchedHerbs, offset: 0, title: noteMatchHerbIds.size > 0 ? 'Found in notes' : 'Found in class notes' },
+            { key: 'symptom', herbs: symptomPictureOnlyHerbs, offset: notesMatchedHerbs.length, title: 'Found in symptom picture' },
+          ].filter((section) => section.herbs.length > 0).map((section) => (
+            <Fragment key={section.key}>
               <div className="pt-3 pb-1 px-1">
                 <div className="border-t border-amber-200 mb-2" />
-                <p className="text-xs font-semibold text-amber-600 uppercase tracking-widest">{noteMatchHerbIds.size > 0 ? 'Found in notes' : 'Found in class notes'}</p>
+                <p className="text-xs font-semibold text-amber-600 uppercase tracking-widest">{section.title}</p>
               </div>
-              {keywordMatchedHerbs.map((herb, kwIdx) => (
+              {section.herbs.map((herb, sectionIdx) => { const kwIdx = section.offset + sectionIdx; const chipLabels = [...new Set([...(keywordLabels.get(herb.id) ?? []), ...(symptomPictureLabels.get(herb.id) ?? [])])]; return (
                 <button
                   key={`kw-${herb.id}`}
                   ref={(el) => { if (el) herbRefs.current.set(herb.id, el); else herbRefs.current.delete(herb.id); }}
@@ -2902,14 +2919,14 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
                       <div className="font-semibold text-gray-900 text-sm">{herb.common_name}{herb.plant_part ? ` (${herb.plant_part})` : ''}</div>
                       <div className="text-xs italic text-gray-500">{herb.latin_name}</div>
                     </div>
-                    {((keywordLabels.get(herb.id) ?? []).length > 0 || noteMatchHerbIds.has(herb.id)) && (
+                    {(chipLabels.length > 0 || noteMatchHerbIds.has(herb.id)) && (
                       <div className="flex flex-wrap gap-1 justify-end shrink-0 pt-0.5">
                         {noteMatchHerbIds.has(herb.id) && (
                           <span className="text-[10px] text-rose-700 bg-rose-50 border border-rose-300 px-1.5 py-0.5 rounded-full whitespace-nowrap">
                             my notes
                           </span>
                         )}
-                        {(keywordLabels.get(herb.id) ?? []).slice(0, 3).map((kw) => (
+                        {chipLabels.slice(0, 3).map((kw) => (
                           <span key={kw} className="text-[10px] text-amber-700 bg-white border border-amber-300 px-1.5 py-0.5 rounded-full whitespace-nowrap">
                             {kw}
                           </span>
@@ -2918,9 +2935,9 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
                     )}
                   </div>
                 </button>
-              ))}
-            </>
-          )}
+              ); })}
+            </Fragment>
+          ))}
 
           {/* Supplements section */}
           {filteredSupplements.length > 0 && (
