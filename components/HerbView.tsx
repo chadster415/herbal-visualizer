@@ -12,6 +12,7 @@ import { CONTRAINDICATIONS } from '@/lib/contraindications-manifest';
 import { HerbImageUpload } from './HerbImageUpload';
 import { HerbNotesSection } from './HerbNotesSection';
 import { MM_MATERIA_MEDICA } from '@/lib/mm-materia-medica';
+import { MM_HERBAL_TINCTURES } from '@/lib/mm-herbal-tinctures';
 import { SupplementDetail } from './SupplementDetail';
 import { FlowerEssenceDetail } from './FlowerEssenceDetail';
 import type {
@@ -939,7 +940,7 @@ function HerbDetailPanel({
           ...(((herb.herb_constituents?.length ?? 0) > 0 || herb.herb_menstruum) ? [{ key: 'constituents' as const, label: 'General Constituents', pink: false }] : []),
           ...((((herb.disorder_action_herbs?.length ?? 0) > 0) || ((herb.disorder_specific_remedies?.length ?? 0) > 0)) ? [{ key: 'disorders' as const, label: 'Disorders', pink: false }] : []),
           ...((duiYaoPairs.length > 0 || herbPairs.length > 0) ? [{ key: 'pairings' as const, label: 'Pairings', pink: false }] : []),
-          ...(MM_MATERIA_MEDICA[herb.id] ? [{ key: 'mmMateriaMedica' as const, label: 'MM Materia Medica', pink: false }] : []),
+          ...((MM_MATERIA_MEDICA[herb.id] || MM_HERBAL_TINCTURES[herb.id]) ? [{ key: 'mmMateriaMedica' as const, label: 'Michael Moore', pink: false }] : []),
           ...((CONTRAINDICATIONS[herb.id] || (herb.herb_drug_interactions?.length ?? 0) > 0) ? [{ key: 'contraindications' as const, label: 'Drug Interactions', pink: true }] : []),
           ...(herb.contraindications ? [{ key: 'herbContraindications' as const, label: 'Contraindications', pink: true }] : []),
           ...(herbRecipes.length > 0 ? [{ key: 'recipes' as const, label: 'Recipes', pink: false }] : []),
@@ -1828,54 +1829,101 @@ function HerbDetailPanel({
         </div>
       )}
 
-      {/* Michael Moore Materia Medica */}
-      {MM_MATERIA_MEDICA[herb.id] && (() => {
-        const rawText = MM_MATERIA_MEDICA[herb.id];
-        const isPregnancyContraindicated = rawText.startsWith('*');
-        const lines = rawText.split('\n');
-        const header = lines[0].replace(/^\*/, '').trim();
-        const bodyLines = lines.slice(1);
-        const statusLine = bodyLines.find((l) => l.trim().startsWith('STATUS'));
-        const statusCode = statusLine ? statusLine.replace(/.*STATUS\s*:\s*/, '').trim() : null;
-        const bodyText = bodyLines
-          .filter((l) => !l.trim().startsWith('STATUS'))
-          .join('\n')
-          .trim();
-        const STATUS_LABELS: Record<string, string> = {
-          'W': 'Wildcrafted', 'C': 'Cultivated', 'A': 'Abundant',
-          'LA': 'Limited', 'Rare': 'Rare', 'E': 'Endangered', 'U': 'Unknown',
-        };
-        const statusParts = statusCode
-          ? statusCode.split('/').map((s) => STATUS_LABELS[s.trim()] ?? s.trim())
-          : [];
+      {/* Michael Moore (Herbal Materia Medica 5.0 + Herbal Tinctures in Clinical Practice 3.0) */}
+      {(MM_MATERIA_MEDICA[herb.id] || MM_HERBAL_TINCTURES[herb.id]) && (() => {
+        const pregnancyBadge = (label: string) => (
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-lg w-fit">
+            <svg className="w-3.5 h-3.5 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+            </svg>
+            <span className="text-xs font-semibold text-amber-800">{label}</span>
+          </div>
+        );
+
+        // Herbal Materia Medica 5.0
+        const mmBlock = (() => {
+          const rawText = MM_MATERIA_MEDICA[herb.id];
+          if (!rawText) return null;
+          const isPregnancyContraindicated = rawText.startsWith('*');
+          const lines = rawText.split('\n');
+          const header = lines[0].replace(/^\*/, '').trim();
+          const bodyLines = lines.slice(1);
+          const statusLine = bodyLines.find((l) => l.trim().startsWith('STATUS'));
+          const statusCode = statusLine ? statusLine.replace(/.*STATUS\s*:\s*/, '').trim() : null;
+          const bodyText = bodyLines
+            .filter((l) => !l.trim().startsWith('STATUS'))
+            .join('\n')
+            .trim();
+          const STATUS_LABELS: Record<string, string> = {
+            'W': 'Wildcrafted', 'C': 'Cultivated', 'A': 'Abundant',
+            'LA': 'Limited', 'Rare': 'Rare', 'E': 'Endangered', 'U': 'Unknown',
+          };
+          const statusParts = statusCode
+            ? statusCode.split('/').map((s) => STATUS_LABELS[s.trim()] ?? s.trim())
+            : [];
+          return (
+            <div className="space-y-3">
+              <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-widest">Herbal Materia Medica</h4>
+              {isPregnancyContraindicated && pregnancyBadge('Avoid in pregnancy')}
+              <p className="text-xs text-gray-400 italic">{header}</p>
+              <pre className="text-sm text-gray-700 whitespace-pre-wrap font-sans leading-relaxed">{bodyText}</pre>
+              {statusParts.length > 0 && (
+                <div className="flex items-center gap-2 flex-wrap pt-1">
+                  <span className="text-xs font-semibold text-gray-400 uppercase tracking-widest">Ecological status</span>
+                  {statusParts.map((part) => (
+                    <span key={part} className="text-xs px-2 py-0.5 rounded-full bg-green-50 border border-green-200 text-green-800 font-medium">
+                      {part}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-gray-400 pt-1">
+                Source: <span className="italic">Herbal Materia Medica 5.0</span> © Michael Moore (1995)
+              </p>
+            </div>
+          );
+        })();
+
+        // Herbal Tinctures in Clinical Practice 3.0
+        const tinctBlock = (() => {
+          const rawText = MM_HERBAL_TINCTURES[herb.id];
+          if (!rawText) return null;
+          const isPregnancyCaution = rawText.startsWith('*');
+          const lines = rawText.split('\n');
+          const header = lines[0].replace(/^\*/, '').trim();
+          const bodyLines = lines.slice(1);
+          const contraIdx = bodyLines.findIndex((l) => /^\s*CONTRA\s*:/.test(l));
+          const mainText = (contraIdx >= 0 ? bodyLines.slice(0, contraIdx) : bodyLines).join('\n').trim();
+          const contraText = contraIdx >= 0
+            ? bodyLines.slice(contraIdx).join('\n').replace(/^\s*CONTRA\s*:\s*/, '').trim()
+            : null;
+          return (
+            <div className="space-y-3">
+              <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-widest">Herbal Tinctures in Clinical Practice</h4>
+              {isPregnancyCaution && pregnancyBadge('Some degree of risk in pregnancy')}
+              <p className="text-xs text-gray-400 italic">{header}</p>
+              <pre className="text-sm text-gray-700 whitespace-pre-wrap font-sans leading-relaxed">{mainText}</pre>
+              {contraText && (
+                <div className="px-3 py-2 bg-rose-50 border border-rose-200 rounded-lg">
+                  <span className="text-xs font-semibold text-rose-700 uppercase tracking-widest">Contraindications</span>
+                  <pre className="text-sm text-rose-900 whitespace-pre-wrap font-sans leading-relaxed mt-1">{contraText}</pre>
+                </div>
+              )}
+              <p className="text-xs text-gray-400 pt-1">
+                Source: <span className="italic">Herbal Tinctures in Clinical Practice 3.0</span> © Michael Moore (1996)
+              </p>
+            </div>
+          );
+        })();
+
         return (
           <div className="mt-6" ref={(el) => { sectionRefs.current.mmMateriaMedica = el; }}>
-            <SectionHeader title="Michael Moore Materia Medica" open={sectionsOpen.mmMateriaMedica} onToggle={() => toggleSection('mmMateriaMedica')} />
+            <SectionHeader title="Michael Moore" open={sectionsOpen.mmMateriaMedica} onToggle={() => toggleSection('mmMateriaMedica')} />
             {sectionsOpen.mmMateriaMedica && (
-              <div className="pl-4 border-l-2 border-green-100 space-y-3">
-                {isPregnancyContraindicated && (
-                  <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-lg w-fit">
-                    <svg className="w-3.5 h-3.5 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                    </svg>
-                    <span className="text-xs font-semibold text-amber-800">Avoid in pregnancy</span>
-                  </div>
-                )}
-                <p className="text-xs text-gray-400 italic">{header}</p>
-                <pre className="text-sm text-gray-700 whitespace-pre-wrap font-sans leading-relaxed">{bodyText}</pre>
-                {statusParts.length > 0 && (
-                  <div className="flex items-center gap-2 flex-wrap pt-1">
-                    <span className="text-xs font-semibold text-gray-400 uppercase tracking-widest">Ecological status</span>
-                    {statusParts.map((part) => (
-                      <span key={part} className="text-xs px-2 py-0.5 rounded-full bg-green-50 border border-green-200 text-green-800 font-medium">
-                        {part}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <p className="text-xs text-gray-400 pt-1">
-                  Source: <span className="italic">Herbal Materia Medica 5.0</span> © Michael Moore (1995)
-                </p>
+              <div className="pl-4 border-l-2 border-green-100 space-y-6">
+                {mmBlock}
+                {mmBlock && tinctBlock && <hr className="border-gray-100" />}
+                {tinctBlock}
               </div>
             )}
           </div>
