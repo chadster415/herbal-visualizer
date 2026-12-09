@@ -15,6 +15,7 @@ import { MM_MATERIA_MEDICA } from '@/lib/mm-materia-medica';
 import { MM_HERBAL_TINCTURES } from '@/lib/mm-herbal-tinctures';
 import { SupplementDetail } from './SupplementDetail';
 import { FlowerEssenceDetail } from './FlowerEssenceDetail';
+import { FAMILY_STYLES, type FlowchartFamily } from '@/lib/flowcharts';
 import type {
   Herb,
   PrimaryAction,
@@ -182,6 +183,7 @@ interface HerbViewProps {
   userInventory?: Map<number, InventoryEntry>;
   onHerbsLoaded?: () => void;
   onMentalPictureSearch?: (keyword: string) => void;
+  onFlowchartNodeClick?: (slug: string, nodeKey: string) => void;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -354,6 +356,17 @@ interface HerbRecipeRef {
   body_system_name: string;
 }
 
+interface HerbFlowchartRef {
+  slug: string;
+  flowchartTitle: string;
+  nodeKey: string;
+  nodeTitle: string;
+  family: FlowchartFamily;
+  section: string | null;
+  sectionLabel: string | null;
+  note: string | null;
+}
+
 interface HerbDetailPanelProps {
   herb: HerbData;
   profiles: ConstituentProfile[];
@@ -376,6 +389,7 @@ interface HerbDetailPanelProps {
   onMonographLinkAdded?: (newLink: { id: number; url: string; label: string | null; sort_order: number }) => void;
   onRecipeClick?: (recipeId: number, bodySystemId: number) => void;
   onMentalPictureSearch?: (keyword: string) => void;
+  onFlowchartNodeClick?: (slug: string, nodeKey: string) => void;
 }
 
 function HerbDetailPanel({
@@ -400,6 +414,7 @@ function HerbDetailPanel({
   onMonographLinkAdded,
   onRecipeClick,
   onMentalPictureSearch,
+  onFlowchartNodeClick,
 }: HerbDetailPanelProps) {
   const [alternatesOpen, setAlternatesOpen] = useState(false);
   const [mentalPictureData, setMentalPictureData] = useState<{ mental_picture: string; keywords: string[] } | null>(null);
@@ -409,9 +424,10 @@ function HerbDetailPanel({
     primaryActions: true, secondaryActions: true, mentalPicture: true,
     constituentProfile: true, constituents: true, disorders: true, pairings: true,
     contraindications: true, mmMateriaMedica: true, herbContraindications: true,
-    classNotes: true, sourceNotes: true, recipes: true, stock: true,
+    classNotes: true, sourceNotes: true, recipes: true, stock: true, flowcharts: true,
   });
   const [herbRecipes, setHerbRecipes] = useState<HerbRecipeRef[]>([]);
+  const [flowchartRefs, setFlowchartRefs] = useState<HerbFlowchartRef[]>([]);
   const toggleSection = (key: keyof typeof sectionsOpen) =>
     setSectionsOpen((prev) => ({ ...prev, [key]: !prev[key] }));
 
@@ -444,8 +460,9 @@ function HerbDetailPanel({
 
   // Reset per-herb UI state when the herb changes
   useEffect(() => {
-    setSectionsOpen({ notes: true, tags: true, primaryActions: true, secondaryActions: true, mentalPicture: true, constituentProfile: true, constituents: true, disorders: true, pairings: true, contraindications: true, mmMateriaMedica: true, herbContraindications: true, classNotes: true, sourceNotes: true, recipes: true, stock: true });
+    setSectionsOpen({ notes: true, tags: true, primaryActions: true, secondaryActions: true, mentalPicture: true, constituentProfile: true, constituents: true, disorders: true, pairings: true, contraindications: true, mmMateriaMedica: true, herbContraindications: true, classNotes: true, sourceNotes: true, recipes: true, stock: true, flowcharts: true });
     setAlternatesOpen(false);
+    setFlowchartRefs([]);
     setMentalPictureData(null);
     setKeywordsExpanded(false);
     setHerbRecipes([]);
@@ -492,6 +509,41 @@ function HerbDetailPanel({
         setHerbRecipes(refs);
       });
   }, [herb.id]);
+
+  // Flowchart patterns that recommend this herb (only when the flowchart feature is wired up).
+  useEffect(() => {
+    if (!onFlowchartNodeClick) return;
+    let cancelled = false;
+    supabase
+      .from('flowchart_node_herbs')
+      .select('note, sort_order, flowchart_nodes!inner ( node_key, title, family, section, sort_order, flowcharts!inner ( slug, title, section_labels, sort_order ) )')
+      .eq('herb_id', herb.id)
+      .then(({ data }) => {
+        if (cancelled || !data) return;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const rows = (data as any[]).map((r) => {
+          const n = r.flowchart_nodes;
+          const fc = n.flowcharts;
+          const labels: { key: string; label: string }[] = fc.section_labels ?? [];
+          return {
+            ref: {
+              slug: fc.slug,
+              flowchartTitle: fc.title,
+              nodeKey: n.node_key,
+              nodeTitle: n.title,
+              family: n.family,
+              section: n.section,
+              sectionLabel: labels.find((l) => l.key === n.section)?.label ?? null,
+              note: r.note,
+            } as HerbFlowchartRef,
+            order: [fc.sort_order as number, n.sort_order as number],
+          };
+        });
+        rows.sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]);
+        setFlowchartRefs(rows.map((r) => r.ref));
+      });
+    return () => { cancelled = true; };
+  }, [herb.id, onFlowchartNodeClick]);
 
   useEffect(() => {
     supabase
@@ -936,6 +988,7 @@ function HerbDetailPanel({
           ...(mentalPictureData ? [{ key: 'mentalPicture' as const, label: 'Symptom Picture', pink: false }] : []),
           ...((herb.herb_source_notes?.length ?? 0) > 0 ? [{ key: 'sourceNotes' as const, label: 'Clinical References', pink: false }] : []),
           ...((classNoteSnippets.length > 0 || !!herb.class_notes_synopsis) ? [{ key: 'classNotes' as const, label: 'Class Notes', pink: false }] : []),
+          ...(flowchartRefs.length > 0 ? [{ key: 'flowcharts' as const, label: 'Flowcharts', pink: false }] : []),
           ...(profiles.length > 0 ? [{ key: 'constituentProfile' as const, label: 'Constituents', pink: false }] : []),
           ...(((herb.herb_constituents?.length ?? 0) > 0 || herb.herb_menstruum) ? [{ key: 'constituents' as const, label: 'General Constituents', pink: false }] : []),
           ...((((herb.disorder_action_herbs?.length ?? 0) > 0) || ((herb.disorder_specific_remedies?.length ?? 0) > 0)) ? [{ key: 'disorders' as const, label: 'Disorders', pink: false }] : []),
@@ -965,7 +1018,7 @@ function HerbDetailPanel({
         <button
           onClick={() => {
             const allOpen = Object.values(sectionsOpen).every(Boolean);
-            setSectionsOpen({ notes: !allOpen, tags: !allOpen, primaryActions: !allOpen, secondaryActions: !allOpen, mentalPicture: !allOpen, constituentProfile: !allOpen, constituents: !allOpen, disorders: !allOpen, pairings: !allOpen, contraindications: !allOpen, mmMateriaMedica: !allOpen, herbContraindications: !allOpen, classNotes: !allOpen, sourceNotes: !allOpen, recipes: !allOpen, stock: !allOpen });
+            setSectionsOpen({ notes: !allOpen, tags: !allOpen, primaryActions: !allOpen, secondaryActions: !allOpen, mentalPicture: !allOpen, constituentProfile: !allOpen, constituents: !allOpen, disorders: !allOpen, pairings: !allOpen, contraindications: !allOpen, mmMateriaMedica: !allOpen, herbContraindications: !allOpen, classNotes: !allOpen, sourceNotes: !allOpen, recipes: !allOpen, stock: !allOpen, flowcharts: !allOpen });
           }}
           className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-gray-300 text-xs text-gray-500 hover:border-gray-400 hover:text-gray-700 transition-colors"
         >
@@ -1336,6 +1389,42 @@ function HerbDetailPanel({
                   )}
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Appears in Flowcharts */}
+      {flowchartRefs.length > 0 && (
+        <div className="mb-6" ref={(el) => { sectionRefs.current.flowcharts = el; }}>
+          <SectionHeader title="Appears in Flowcharts" open={sectionsOpen.flowcharts} onToggle={() => toggleSection('flowcharts')} />
+          {sectionsOpen.flowcharts && (
+            <div className="pl-4 border-l-2 border-green-100 space-y-4">
+              {[...new Set(flowchartRefs.map((r) => r.slug))].map((slug) => {
+                const refs = flowchartRefs.filter((r) => r.slug === slug);
+                return (
+                  <div key={slug}>
+                    <div className="text-sm font-semibold text-gray-700 mb-1.5">{refs[0].flowchartTitle}</div>
+                    <div className="space-y-1.5">
+                      {refs.map((r) => (
+                        <button
+                          key={r.nodeKey}
+                          type="button"
+                          onClick={() => onFlowchartNodeClick?.(r.slug, r.nodeKey)}
+                          className={`w-full text-left rounded-lg border px-3 py-2 hover:ring-2 hover:ring-green-500 transition-all ${FAMILY_STYLES[r.family].card}`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${FAMILY_STYLES[r.family].dot}`} />
+                            <span className="text-sm font-semibold">{r.nodeTitle}</span>
+                            {r.sectionLabel && <span className="text-xs opacity-60">{r.sectionLabel}</span>}
+                          </div>
+                          {r.note && <div className="text-xs opacity-80 mt-0.5 ml-[18px]">{r.note}</div>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -2202,7 +2291,7 @@ function HerbDetailPanel({
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onActionClick, onActionNameClick, onDisorderClick, onRecipeClick, selectedSupplementId, onSupplementClick, selectedEssenceId, onEssenceClick, onSoulConditionClick, pairingsMode, onShowPairings, onFocusChange, pairingsInitialFocusId, isLoggedIn, userInventory, onHerbsLoaded, onMentalPictureSearch }: HerbViewProps) {
+export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onActionClick, onActionNameClick, onDisorderClick, onRecipeClick, selectedSupplementId, onSupplementClick, selectedEssenceId, onEssenceClick, onSoulConditionClick, pairingsMode, onShowPairings, onFocusChange, pairingsInitialFocusId, isLoggedIn, userInventory, onHerbsLoaded, onMentalPictureSearch, onFlowchartNodeClick }: HerbViewProps) {
   const [herbs, setHerbs] = useState<HerbData[]>([]);
   const [allProfiles, setAllProfiles] = useState<ConstituentProfile[]>([]);
   const [selectedHerb, setSelectedHerb] = useState<HerbData | null>(null);
@@ -3136,6 +3225,7 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
               onNavigateToHerb={navigateToHerb}
               onMonographLinkAdded={handleMonographLinkAdded}
               onMentalPictureSearch={onMentalPictureSearch}
+              onFlowchartNodeClick={onFlowchartNodeClick}
             />
           ) : (
             <div className="flex items-center justify-center h-full text-gray-400">
@@ -3172,6 +3262,7 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
                 userInventory={userInventory}
                 onNavigateToHerb={navigateToHerb}
                 onMentalPictureSearch={onMentalPictureSearch}
+                onFlowchartNodeClick={onFlowchartNodeClick}
               />
             </div>
           </div>

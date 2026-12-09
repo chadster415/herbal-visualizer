@@ -27,6 +27,7 @@ export const featureConfig = {
   energeticsQuiz: { label: 'Energetics Quiz', visibility: 'public' },
   intakeAssessment: { label: 'Intake Assessment', visibility: 'public' },
   flowerEssenceQuiz: { label: 'Flower Essence Assessment', visibility: 'public' },
+  herbFlowcharts: { label: 'Herb Selection Flowcharts', visibility: 'public' },
 
   // Learning / quizzes
   classQuizzes: { label: 'Class Quizzes', visibility: 'public' },

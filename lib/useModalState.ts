@@ -21,6 +21,7 @@ export function useModalState() {
   const [openQuizClass, setOpenQuizClass] = useState<string | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
   const [mentalPictureOpen, setMentalPictureOpen] = useState(false);
+  const [flowchartOpen, setFlowchartOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<'browse' | 'practice' | 'formulation' | 'quizzes' | null>(null);
 
   const closeAll = () => {
@@ -38,6 +39,7 @@ export function useModalState() {
     setClassQuizOpen(false);
     setLoginOpen(false);
     setMentalPictureOpen(false);
+    setFlowchartOpen(false);
     setOpenDropdown(null);
   };
 
@@ -58,6 +60,7 @@ export function useModalState() {
     openQuizClass, setOpenQuizClass,
     loginOpen, setLoginOpen,
     mentalPictureOpen, setMentalPictureOpen,
+    flowchartOpen, setFlowchartOpen,
     openDropdown, setOpenDropdown,
     closeAll,
   };

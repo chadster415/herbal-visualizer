@@ -11,6 +11,7 @@ import {
   FireIcon,
   LinkIcon,
   MagnifyingGlassIcon,
+  MapIcon,
   PlusCircleIcon,
   RectangleStackIcon,
   SparklesIcon,
@@ -123,6 +124,12 @@ const features: Feature[] = [
     title: 'Intake Assessment',
     description:
       "A physiomedicalist-style intake form based on deficiency and excess patterns. Answer questions about a patient's presentation and the tool suggests herbs whose energetics match the indicated pattern.",
+  },
+  {
+    icon: <MapIcon className="w-5 h-5 text-green-700" />,
+    title: 'Herb Selection Flowcharts',
+    description:
+      'Decision-tree flowcharts from class notes. Walk through one question at a time, peek at answers you did not pick, and compare look-alike patterns side by side using tongue and pulse. The map shows the whole tree with your path highlighted; click any box to jump there. Herb names link to their profiles.',
   },
   {
     icon: <MagnifyingGlassIcon className="w-5 h-5 text-green-700" />,

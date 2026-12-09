@@ -25,6 +25,7 @@ import { HelpModal } from '@/components/HelpModal';
 import { FlowerEssenceQuizModal } from '@/components/FlowerEssenceQuizModal';
 import { ClassQuizModal } from '@/components/ClassQuizModal';
 import { MentalPictureModal } from '@/components/MentalPictureModal';
+import { FlowchartModal, type FlowchartTarget } from '@/components/FlowchartModal';
 import { useModalState } from '@/lib/useModalState';
 import {
   AcademicCapIcon,
@@ -44,6 +45,7 @@ import {
   CalculatorIcon,
   EyeDropperIcon,
   FunnelIcon,
+  MapIcon,
 } from '@heroicons/react/24/outline';
 
 type ViewMode = 'herb' | 'action' | 'system' | 'soul_condition' | 'pairings' | 'class_notes' | 'inventory';
@@ -66,6 +68,8 @@ interface NavEntry {
   selectedSoulConditionCategory?: string | null;
   pairingsInitialFocusId?: number | null;
   selectedAilmentKeyword?: string | null;
+  // Going back to this entry reopens the flowchart (its walk is kept in the modal).
+  flowchartOpen?: boolean;
 }
 
 export default function Home() {
@@ -128,10 +132,12 @@ export default function Home() {
     openQuizClass, setOpenQuizClass,
     loginOpen, setLoginOpen,
     mentalPictureOpen, setMentalPictureOpen,
+    flowchartOpen, setFlowchartOpen,
     openDropdown, setOpenDropdown,
     closeAll,
   } = useModalState();
   const [pairingsInitialFocusId, setPairingsInitialFocusId] = useState<number | null>(null);
+  const [flowchartTarget, setFlowchartTarget] = useState<FlowchartTarget | null>(null);
   const [mentalPictureInitialQuery, setMentalPictureInitialQuery] = useState('');
   const [selectedAilmentKeyword, setSelectedAilmentKeyword] = useState<string | null>(null);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -202,8 +208,8 @@ export default function Home() {
       pairingsInitialFocusId, selectedAilmentKeyword, classQuizOpen, openQuizClass, energeticsQuizOpen, flowerEssenceQuizOpen,
       formulaBuilderOpen, dosingCalculatorOpen, doubleExtractionOpen, menstruumCalculatorOpen]);
 
-  const pushAndNavigate = (next: NavEntry) => {
-    setHistory((prev) => [...prev, { viewMode, selectedHerbId, selectedActionId, selectedSystemId, selectedDisorderId, selectedRecipeId, selectedSupplementId, selectedEssenceId, selectedSoulConditionCategory, pairingsInitialFocusId, selectedAilmentKeyword }]);
+  const pushAndNavigate = (next: NavEntry, opts?: { reopenFlowchartOnBack?: boolean }) => {
+    setHistory((prev) => [...prev, { viewMode, selectedHerbId, selectedActionId, selectedSystemId, selectedDisorderId, selectedRecipeId, selectedSupplementId, selectedEssenceId, selectedSoulConditionCategory, pairingsInitialFocusId, selectedAilmentKeyword, flowchartOpen: opts?.reopenFlowchartOnBack }]);
     setViewMode(next.viewMode);
     setSelectedHerbId(next.selectedHerbId);
     setSelectedActionId(next.selectedActionId);
@@ -234,8 +240,24 @@ export default function Home() {
       setSelectedSoulConditionCategory(entry.selectedSoulConditionCategory ?? null);
       setPairingsInitialFocusId(entry.pairingsInitialFocusId ?? null);
       setSelectedAilmentKeyword(entry.selectedAilmentKeyword ?? null);
+      if (entry.flowchartOpen) setFlowchartOpen(true);
       return next;
     });
+  };
+
+  // Herb clicked inside the flowchart: show the herb, and let Back return to the flowchart.
+  const handleFlowchartHerbClick = (herbId: number) => {
+    pushAndNavigate(
+      { viewMode: 'herb', selectedHerbId: herbId, selectedActionId, selectedSystemId: null, selectedDisorderId: null, selectedSupplementId: null },
+      { reopenFlowchartOnBack: true },
+    );
+    setFlowchartOpen(false);
+  };
+
+  // "Appears in Flowcharts" on an herb page: open that flowchart at the pattern.
+  const handleFlowchartNodeClick = (slug: string, nodeKey: string) => {
+    setFlowchartTarget({ slug, nodeKey, nonce: Date.now() });
+    setFlowchartOpen(true);
   };
 
   const switchTab = (mode: ViewMode) => {
@@ -479,6 +501,14 @@ export default function Home() {
                         <SparklesIcon className="w-4 h-4 shrink-0" /> Flower Essence Assessment
                       </button>
                     )}
+                    {feat('herbFlowcharts') && (
+                      <button
+                        onClick={() => { setFlowchartOpen(true); setOpenDropdown(null); }}
+                        className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all flex items-center gap-2"
+                      >
+                        <MapIcon className="w-4 h-4 shrink-0" /> Herb Selection Flowcharts
+                      </button>
+                    )}
                     {feat('classQuizzes') && (
                       <button
                         onClick={() => { setClassQuizOpen(true); setOpenDropdown(null); }}
@@ -595,6 +625,14 @@ export default function Home() {
                       className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all whitespace-nowrap flex items-center gap-2"
                     >
                       <SparklesIcon className="w-5 h-5 shrink-0" /> Flower Essence Assessment
+                    </button>
+                  )}
+                  {feat('herbFlowcharts') && (
+                    <button
+                      onClick={() => { setFlowchartOpen(true); setOpenDropdown(null); }}
+                      className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all whitespace-nowrap flex items-center gap-2"
+                    >
+                      <MapIcon className="w-5 h-5 shrink-0" /> Herb Selection Flowcharts
                     </button>
                   )}
                   <button
@@ -729,6 +767,7 @@ export default function Home() {
             userInventory={userInventory}
             onHerbsLoaded={() => setHerbsLoaded(true)}
             onMentalPictureSearch={(keyword) => { setMentalPictureInitialQuery(keyword); setMentalPictureOpen(true); }}
+            onFlowchartNodeClick={feat('herbFlowcharts') ? handleFlowchartNodeClick : undefined}
           />
         </div>
         <div className={viewMode !== 'action' ? 'hidden' : ''}><ActionView selectedActionId={selectedActionId} onActionIdChange={setSelectedActionId} onHerbClick={handleHerbClick} onRecipeClick={handleRecipeClick} userInventory={userInventory} /></div>
@@ -865,6 +904,14 @@ export default function Home() {
         initialQuery={mentalPictureInitialQuery}
         onHerbSelect={(herbId) => { handleHerbClick(herbId); if (typeof window !== 'undefined' && window.innerWidth < 640) setMentalPictureOpen(false); }}
       />
+      {feat('herbFlowcharts') && (
+        <FlowchartModal
+          isOpen={flowchartOpen}
+          onClose={() => setFlowchartOpen(false)}
+          onHerbSelect={handleFlowchartHerbClick}
+          target={flowchartTarget}
+        />
+      )}
     </div>
   );
 }

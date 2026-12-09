@@ -31,6 +31,9 @@ fi
 echo "==> Removing stale pid/sock files (if present)..."
 rm -f "$HOME/.colima/_lima/colima/ha.pid" 2>/dev/null || true
 rm -f "$HOME/.colima/_lima/colima/ha.sock" 2>/dev/null || true
+# vz.pid survives reboots/crashes; if macOS reuses that PID for another process,
+# Lima thinks the VM is still running and refuses to start.
+rm -f "$HOME/.colima/_lima/colima/vz.pid" 2>/dev/null || true
 
 echo "==> Starting Colima..."
 colima start
