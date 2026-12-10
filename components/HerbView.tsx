@@ -16,6 +16,7 @@ import { MM_HERBAL_TINCTURES } from '@/lib/mm-herbal-tinctures';
 import { SupplementDetail } from './SupplementDetail';
 import { FlowerEssenceDetail } from './FlowerEssenceDetail';
 import { FAMILY_STYLES, type FlowchartFamily } from '@/lib/flowcharts';
+import { herbMatches } from '@/lib/herb-search';
 import type {
   Herb,
   PrimaryAction,
@@ -2375,12 +2376,7 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
   const filteredHerbs = herbs.filter((h) => {
     if (!includeTCM && h.is_tcm) return false;
     const term = searchTerm.toLowerCase();
-    return (
-      h.common_name.toLowerCase().includes(term) ||
-      h.latin_name.toLowerCase().includes(term) ||
-      (h.pinyin_name ?? '').toLowerCase().includes(term) ||
-      (h.synonyms ?? []).some((s) => s.toLowerCase().includes(term))
-    );
+    return herbMatches(h, term);
   });
 
   const filteredSupplements = supplements.filter((s) => {
@@ -2400,9 +2396,7 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
         if (!includeTCM && h.is_tcm) return false;
         if (!keywordHerbIds.has(h.id)) return false;
         const term = searchTerm.trim().toLowerCase();
-        const nameMatches = h.common_name.toLowerCase().includes(term)
-          || (h.latin_name?.toLowerCase().includes(term) ?? false);
-        return !nameMatches;
+        return !herbMatches(h, term);
       })
     : [];
   const notesMatchedHerbs = allKeywordMatchedHerbs.filter((h) => keywordLabels.has(h.id) || noteMatchHerbIds.has(h.id));

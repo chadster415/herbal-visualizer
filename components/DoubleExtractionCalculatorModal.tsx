@@ -3,12 +3,16 @@
 import { useEffect, useState, useRef } from 'react';
 import { MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { supabase } from '@/lib/supabase';
+import { HERB_ALIAS_COLUMNS, searchHerbs } from '@/lib/herb-search';
 
 interface HerbOption {
   id: number;
   common_name: string;
   latin_name: string;
   plant_part: string | null;
+  pinyin_name?: string | null;
+  synonyms?: string[] | null;
+  matchedAlias?: string;
 }
 
 interface ConstituentRow {
@@ -287,7 +291,7 @@ export function DoubleExtractionCalculatorModal({ isOpen, onClose }: Props) {
     if (!isOpen) return;
     supabase
       .from('herbs')
-      .select('id, common_name, latin_name, plant_part')
+      .select(`id, common_name, latin_name, plant_part, ${HERB_ALIAS_COLUMNS}`)
       .order('common_name')
       .then(({ data }) => setAllHerbs((data ?? []) as HerbOption[]));
   }, [isOpen]);
@@ -332,10 +336,7 @@ export function DoubleExtractionCalculatorModal({ isOpen, onClose }: Props) {
     });
   }, [selectedHerb]);
 
-  const filteredHerbs = allHerbs.filter((h) => {
-    const q = search.toLowerCase();
-    return h.common_name.toLowerCase().includes(q) || h.latin_name.toLowerCase().includes(q);
-  }).slice(0, 60);
+  const filteredHerbs = searchHerbs(allHerbs, search).slice(0, 60);
 
   function selectHerb(h: HerbOption) {
     setSelectedHerb(h);
@@ -416,6 +417,7 @@ export function DoubleExtractionCalculatorModal({ isOpen, onClose }: Props) {
                     >
                       <span className="font-medium">{h.common_name}</span>
                       <span className="text-gray-400 ml-2 text-xs italic">{h.latin_name}</span>
+                      {h.matchedAlias && <span className="text-amber-600 ml-2 text-xs">aka {h.matchedAlias}</span>}
                       {h.plant_part && <span className="text-gray-400 ml-1 text-xs">· {h.plant_part}</span>}
                     </button>
                   ))}

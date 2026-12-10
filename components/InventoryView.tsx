@@ -2,12 +2,16 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
+import { HERB_ALIAS_COLUMNS, searchHerbs } from '@/lib/herb-search';
 
 interface HerbRow {
   id: number;
   common_name: string;
   latin_name: string;
   plant_part: string | null;
+  pinyin_name?: string | null;
+  synonyms?: string[] | null;
+  matchedAlias?: string;
 }
 
 interface InventoryEntry {
@@ -36,7 +40,7 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
         supabase.auth.getSession(),
         supabase
           .from('herbs')
-          .select('id, common_name, latin_name, plant_part')
+          .select(`id, common_name, latin_name, plant_part, ${HERB_ALIAS_COLUMNS}`)
           .order('common_name'),
         supabase
           .from('user_inventory')
@@ -94,12 +98,7 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
     }
   };
 
-  const filtered = searchTerm.trim()
-    ? herbs.filter((h) =>
-        h.common_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        h.latin_name.toLowerCase().includes(searchTerm.toLowerCase())
-      )
-    : herbs;
+  const filtered = searchHerbs(herbs, searchTerm);
 
   const checkedCount = [...inventory.values()].filter((v) => v.in_stock).length;
 
@@ -173,6 +172,7 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
                         {herb.plant_part && <span className="font-normal text-gray-500"> ({herb.plant_part})</span>}
                       </span>
                       <span className="block text-xs italic text-gray-500 truncate">{herb.latin_name}</span>
+                      {herb.matchedAlias && <span className="block text-xs text-amber-600 truncate">aka {herb.matchedAlias}</span>}
                     </div>
                     {isSaving && (
                       <span className="text-[10px] text-gray-400 italic shrink-0 mt-0.5">saving…</span>

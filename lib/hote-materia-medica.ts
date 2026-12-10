@@ -1,13 +1,13 @@
-// Auto-generated from "Herbal Medicine: From the Heart of the Earth" by Sharol Tilgner
+// Auto-generated from "Herbal Medicine: From the Heart of the Earth" by Sharol Tilgner (tincture ranges verified against page photos 2026-12-10)
 // Tincture/liquid extract drop dose ranges; drops used as stated
-// herb_id → { min: drops, max: drops }
+// herb_id -> { min: drops, max: drops }
 export const HOTE_MATERIA_MEDICA: Record<number, { min: number; max: number }> = {
   9: { min: 20, max: 60 },   // Siberian Ginseng (Eleutherococcus senticosus)
   14: { min: 20, max: 60 },  // Ginseng (Panax ginseng)
   15: { min: 20, max: 60 },  // American Ginseng (Panax quinquefolius)
   16: { min: 30, max: 120 }, // Rhodiola (Rhodiola rosea)
   17: { min: 10, max: 50 },  // Schizandra (Schisandra chinensis)
-  20: { min: 10, max: 60 },  // Ashwagandha (Withania somnifera)
+  20: { min: 10, max: 90 }, // Ashwagandha (Withania somnifera) - 1:1 fresh, verified from photo
   21: { min: 30, max: 60 },  // Garlic (Allium sativum)
   22: { min: 20, max: 60 },  // Burdock (Arctium lappa)
   23: { min: 2, max: 10 },   // Wild Indigo (Baptisia tinctoria)
@@ -36,7 +36,7 @@ export const HOTE_MATERIA_MEDICA: Record<number, { min: number; max: number }> =
   51: { min: 10, max: 60 },  // Eyebright (Euphrasia spp.)
   52: { min: 10, max: 60 },  // Cranesbill (Geranium maculatum)
   53: { min: 10, max: 60 },  // Hyssop (Hyssopus officinalis)
-  54: { min: 10, max: 60 },  // Elecampane (Inula helenium)
+  54: { min: 10, max: 40 }, // Elecampane (Inula helenium) - 1:1 fresh, verified from photo
   55: { min: 10, max: 30 },  // Peppermint (Mentha piperita)
   56: { min: 10, max: 40 },  // Sage (Salvia officinalis)
   57: { min: 10, max: 60 },  // Elder (Sambucus nigra) flower
@@ -44,6 +44,7 @@ export const HOTE_MATERIA_MEDICA: Record<number, { min: number; max: number }> =
   59: { min: 10, max: 30 },  // Thyme (Thymus vulgaris) leaf
   61: { min: 10, max: 40 },  // Mullein (Verbascum thapsus) leaf
   62: { min: 1, max: 5 },    // Horse Chestnut (Aesculus hippocastanum)
+  65: { min: 25, max: 90 }, // Angelica (Angelica archangelica) - 1:1 fresh root
   67: { min: 10, max: 30 },  // Pleurisy Root (Asclepias tuberosa)
   70: { min: 20, max: 60 },  // Calendula (Calendula officinalis)
   71: { min: 20, max: 60 },  // Shepherd's Purse (Capsella bursa-pastoris)
@@ -70,12 +71,14 @@ export const HOTE_MATERIA_MEDICA: Record<number, { min: number; max: number }> =
   102: { min: 1, max: 20 },  // Gentian (Gentiana lutea)
   103: { min: 10, max: 30 }, // Juniper (Juniperus communis)
   104: { min: 20, max: 60 }, // Osha (Ligusticum porteri)
+  108: { min: 10, max: 40 }, // Aniseed (Pimpinella anisum) - 1:3 dry
   109: { min: 10, max: 30 }, // Rosemary (Rosmarinus officinalis)
   110: { min: 1, max: 4 },   // Rue (Ruta graveolens)
   112: { min: 20, max: 60 }, // Usnea (Usnea spp.)
   114: { min: 1, max: 10 },  // Arnica (Arnica montana)
   115: { min: 1, max: 20 },  // Mugwort (Artemisia vulgaris)
   117: { min: 10, max: 40 }, // Gravel Root (Eupatorium purpureum)
+  119: { min: 1, max: 30 }, // Bayberry (Myrica cerifera) - 1:5 dry
   120: { min: 10, max: 50 }, // Parsley (Petroselinum crispum)
   121: { min: 10, max: 40 }, // Feverfew (Tanacetum parthenium)
   122: { min: 1, max: 60 },  // Dandelion (Taraxacum officinale) root
@@ -107,22 +110,24 @@ export const HOTE_MATERIA_MEDICA: Record<number, { min: number; max: number }> =
   172: { min: 10, max: 60 }, // Artichoke (Cynara scolymus)
   174: { min: 1, max: 10 },  // Butternut (Juglans cinerea)
   175: { min: 1, max: 20 },  // Black Root / Culver's Root (Leptandra virginica)
+  176: { min: 10, max: 40 }, // Boldo (Peumus boldus) - 1:5 dry
   178: { min: 20, max: 60 }, // Oat (Avena sativa) milky oats
   179: { min: 30, max: 60 }, // Couch Grass (Elymus repens)
+  181: { min: 10, max: 40 }, // Buchu (Agathosma betulina) - 1:3.5 dry
   182: { min: 20, max: 60 }, // Stoneroot (Collinsonia canadensis)
   186: { min: 10, max: 60 }, // Saw Palmetto (Serenoa repens)
   188: { min: 10, max: 40 }, // Partridgeberry (Mitchella repens)
   190: { min: 20, max: 75 }, // Chasteberry (Vitex agnus-castus)
   199: { min: 10, max: 40 }, // Gumweed (Grindelia camporum)
-  200: { min: 10, max: 40 }, // Lungwort (Pulmonaria officinalis)
   203: { min: 10, max: 90 }, // Turmeric (Curcuma longa)
+  204: { min: 20, max: 70 }, // Buckthorn (Rhamnus frangula in Tilgner) - 1:5 dry
   205: { min: 20, max: 70 }, // Cascara Sagrada (Rhamnus purshiana)
   206: { min: 20, max: 60 }, // Milk Thistle (Silybum marianum)
   207: { min: 10, max: 30 }, // Wood Betony (Stachys officinalis)
   211: { min: 1, max: 15 },  // Mistletoe (Viscum album)
   216: { min: 20, max: 60 }, // Senna (Senna alexandrina)
   218: { min: 10, max: 30 }, // Guarana (Paullinia cupana)
-  225: { min: 1, max: 50 },  // Astragalus (Astragalus membranaceus)
+  225: { min: 10, max: 60 }, // Astragalus (Astragalus membranaceus) - 1:4 dry, verified from photo
   274: { min: 10, max: 40 }, // Privet / Ligustrum (Ligustrum lucidum)
   288: { min: 1, max: 10 },  // Black Walnut (Juglans nigra)
   291: { min: 10, max: 50 }, // Pau D'arco (Tabebuia impetiginosa)
@@ -151,8 +156,10 @@ export const HOTE_MATERIA_MEDICA: Record<number, { min: number; max: number }> =
   2244: { min: 10, max: 50 }, // Yucca (Yucca spp.)
   2363: { min: 10, max: 60 }, // Spilanthes / Paracress (Acmella oleracea)
   2602: { min: 10, max: 40 }, // Gravel Root (Eupatorium purpureum)
-  2608: { min: 1, max: 5 },   // Veratrum (Veratrum viride) — acute, expert use only; 1–5 drops every 0.5–2 hr
-  // NOTE: ID 2639 assigned by migration 338 (Class 68 new herbs); verify with
-  //       SELECT id, common_name FROM herbal.herbs WHERE id >= 2636 ORDER BY id;
-  2639: { min: 1, max: 60 },  // Bee Balm (Monarda fistulosa) — Tilgner: 1–60 drops 1–4× daily
+  2608: { min: 1, max: 5 },   // Veratrum (Veratrum viride) - acute, expert use only; 1–5 drops every 0.5–2 hr
+  2616: { min: 1, max: 15 }, // Night-Blooming Cereus / Cactus (Selenicereus grandiflorus) - 1:1 fresh
+  2617: { min: 30, max: 60 }, // False Unicorn (Chamaelirium luteum) - 1:4 dry
+  2618: { min: 10, max: 40 }, // Sticta / Lungwort (Lobaria pulmonaria) - 1:5 dry; Tilgner lists it as Sticta pulmonaria
+  2626: { min: 10, max: 60 }, // Beth Root (Trillium spp.) - 1:1 fresh; as necessary every 15 min, max 360 drops/24 h
+  2639: { min: 10, max: 60 }, // Bee Balm (Monarda fistulosa) - verified from photo
 };

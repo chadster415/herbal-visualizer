@@ -31,6 +31,7 @@ import {
   AcademicCapIcon,
   ArrowLeftIcon,
   ArrowRightStartOnRectangleIcon,
+  UserCircleIcon,
   BeakerIcon,
   ChevronDownIcon,
   ClipboardDocumentListIcon,
@@ -367,7 +368,8 @@ export default function Home() {
         <rect width="100%" height="100%" filter="url(#grain)" />
       </svg>
       <header className="mb-8">
-        <h1 className="text-4xl font-bold text-green-800 dark:text-green-300 mb-4 flex items-center gap-3">
+        {/* Right padding below md keeps the wrapped title clear of the account/help buttons pinned above the search button */}
+        <h1 className="text-4xl font-bold text-green-800 dark:text-green-300 mb-4 flex items-center gap-3 pr-28 md:pr-0">
           <img src="/icon-mark.svg" alt="" className="w-10 h-10" />
           Herbal Medicine Visualizer
         </h1>
@@ -697,10 +699,19 @@ export default function Home() {
                 <div className="flex items-center gap-1">
                   <Link
                     href="/account"
-                    className="text-xs text-green-700 hover:text-green-900 hover:underline font-medium transition-colors max-w-[12rem] truncate"
+                    className="hidden md:inline text-xs text-green-700 hover:text-green-900 hover:underline font-medium transition-colors max-w-[12rem] truncate"
                     title="Account and data"
                   >
                     {userEmail ?? 'Account'}
+                  </Link>
+                  {/* Small screens: icon instead of the email so it doesn't overlap the title */}
+                  <Link
+                    href="/account"
+                    className="md:hidden p-1 rounded-lg text-green-600 hover:text-green-900 hover:bg-green-100 transition-colors"
+                    title={userEmail ? `Account and data (${userEmail})` : 'Account and data'}
+                    aria-label="Account and data"
+                  >
+                    <UserCircleIcon className="w-6 h-6" />
                   </Link>
                   <button
                     onClick={() => supabase.auth.signOut()}

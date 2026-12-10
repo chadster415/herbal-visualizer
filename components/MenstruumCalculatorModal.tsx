@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { supabase } from '@/lib/supabase';
+import { HERB_ALIAS_COLUMNS, searchHerbs } from '@/lib/herb-search';
 import type { HerbMenstruum } from '@/types/database';
 
 interface HerbOption {
@@ -10,6 +11,9 @@ interface HerbOption {
   common_name: string;
   latin_name: string;
   plant_part: string | null;
+  pinyin_name?: string | null;
+  synonyms?: string[] | null;
+  matchedAlias?: string;
 }
 
 interface Props {
@@ -144,7 +148,7 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
     if (!isOpen) return;
     supabase
       .from('herbs')
-      .select('id, common_name, latin_name, plant_part')
+      .select(`id, common_name, latin_name, plant_part, ${HERB_ALIAS_COLUMNS}`)
       .order('common_name')
       .then(({ data }) => setAllHerbs((data ?? []) as HerbOption[]));
   }, [isOpen]);
@@ -152,12 +156,7 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
   const filteredHerbs = useMemo(() => {
     if (!search.trim()) return [];
     const term = search.toLowerCase();
-    return allHerbs
-      .filter(h =>
-        h.common_name.toLowerCase().includes(term) ||
-        h.latin_name.toLowerCase().includes(term),
-      )
-      .slice(0, 10);
+    return searchHerbs(allHerbs, term).slice(0, 10);
   }, [allHerbs, search]);
 
   useEffect(() => { setHighlightedIndex(-1); }, [filteredHerbs]);
@@ -381,6 +380,7 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
                             <span className="text-xs text-green-600 dark:text-green-400">({h.plant_part})</span>
                           )}
                           <span className="text-xs text-green-500 ml-auto italic">{h.latin_name}</span>
+                          {h.matchedAlias && <span className="text-xs text-amber-600 dark:text-amber-400 ml-2 shrink-0">aka {h.matchedAlias}</span>}
                         </button>
                       ))}
                     </div>
