@@ -1,3 +1,8 @@
+---
+name: add-recipe
+description: Add recipes linked to body systems, herbs, and actions. Use when the user wants to add a recipe or batch of recipes to the app.
+---
+
 # Adding Recipes
 
 Recipes live under body systems and can reference herbs in the database. They appear in three places: the Body System tab ("Recipes"), the Herb detail page ("Recipes" section before My Stock), and as a standalone recipe detail page with image upload. Recipes also appear on the **By Action** page under any primary actions they are linked to.
@@ -16,7 +21,7 @@ Recipes live under body systems and can reference herbs in the database. They ap
 
 ---
 
-## Step 1 — Identify Herb IDs, System IDs, and Action IDs
+## Step 1 - Identify Herb IDs, System IDs, and Action IDs
 
 Look up herbs, systems, and actions from the database:
 
@@ -47,7 +52,7 @@ Key systems: Nervous=15, Musculoskeletal=14, Digestive=11, Respiratory=10, Cardi
 
 ---
 
-## Step 2 — Create a Migration File
+## Step 2 - Create a Migration File
 
 Name it `NNN_recipe_<name>.sql` (next migration number). Use the CTE pattern:
 
@@ -134,13 +139,13 @@ If ALL ingredients need overrides, omit the final `INSERT INTO recipe_herbs` and
 
 ---
 
-## Step 3 — Run the Migration
+## Step 3 - Run the Migration
 
 Open the Supabase SQL Editor and paste the migration file contents. Run it there.
 
 ---
 
-## Step 4 — Add a Recipe Image (optional)
+## Step 4 - Add a Recipe Image (optional)
 
 After running the migration, navigate to the Body System → Recipes tab in the app. Select your recipe, then paste an image (⌘V) while logged in. The image uploads to S3 and is stored in `recipe_images`.
 
@@ -155,7 +160,7 @@ After running the migration, navigate to the Body System → Recipes tab in the 
 - [ ] `instructions` JSONB valid (test with `SELECT '...'::jsonb`)
 - [ ] `taste` filled in
 - [ ] `herbal_actions` uses exact `primary_actions.name` values (checked against DB)
-- [ ] `source` set — defaults to same as last imported recipe; only change if explicitly different
+- [ ] `source` set - defaults to same as last imported recipe; only change if explicitly different
 - [ ] `sort_order` set (10, 20, 30... within a system)
 - [ ] Migration file named `NNN_recipe_<slug>.sql`
 - [ ] Migration run in SQL Editor

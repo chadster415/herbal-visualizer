@@ -1,3 +1,8 @@
+---
+name: add-case-study
+description: Create a SOAP-structured case study migration: disorder, lifestyle notes, actions indicated, prescriptions, Subjective and Objective notes. Use when the user wants to add a case study to a body system.
+---
+
 # Adding a New Case Study
 
 Case studies appear as the first entry in a body system's disorder list, styled in purple. Their detail page shows the full SOAP structure: Subjective → Objective → Notes (Plan/lifestyle) → Actions Indicated → Prescriptions.
@@ -11,13 +16,13 @@ Two sequential migrations:
 | `NNN_case_studies.sql` (or add to it) | `is_case_study` column (once only), disorder, lifestyle notes, actions, prescriptions |
 | `NNN+1_soap_sections.sql` (or add to it) | `heading` column (once only), Subjective and Objective notes |
 
-If `is_case_study` and `heading` columns already exist (they were added in migrations 119 and 120), skip those `ALTER TABLE` blocks entirely — just insert the data.
+If `is_case_study` and `heading` columns already exist (they were added in migrations 119 and 120), skip those `ALTER TABLE` blocks entirely - just insert the data.
 
 ---
 
 ## Migration file checklist
 
-### Block 0 — Schema columns (skip if already done)
+### Block 0 - Schema columns (skip if already done)
 
 ```sql
 -- Only needed once across all case studies
@@ -38,7 +43,7 @@ END $$;
 
 ---
 
-### Block 1 — Disorder, lifestyle notes, and actions indicated
+### Block 1 - Disorder, lifestyle notes, and actions indicated
 
 ```sql
 DO $$
@@ -80,7 +85,7 @@ BEGIN
 
   -- Repeat for each action...
 
-  -- Disorder action herbs (which herbs fill each action — used in the "Actions Indicated" bubbles)
+  -- Disorder action herbs (which herbs fill each action - used in the "Actions Indicated" bubbles)
   v_action_id := herbal.ensure_action('Adaptogen');
   v_herb_id := herbal.ensure_herb('Asparagus racemosus', 'Shatavari');
   INSERT INTO herbal.disorder_action_herbs (disorder_id, herb_id, primary_action_id, sort_order)
@@ -95,7 +100,7 @@ END $$;
 
 ---
 
-### Block 2 — Prescriptions
+### Block 2 - Prescriptions
 
 Each formula (tincture, decoction, etc.) is one `disorder_prescriptions` row. The `ON CONFLICT DO NOTHING RETURNING id INTO v_rx_id` pattern makes it idempotent: herbs are only inserted when the prescription is new.
 
@@ -147,16 +152,16 @@ END $$;
 **`parts` field conventions for tincture case studies:**
 - Write the individual dose with volume: `'30–60 drops (60ml)'`
 - Use `''` (empty string) if there is no dose info
-- Do NOT use `NULL` for parts — the column expects a value
+- Do NOT use `NULL` for parts - the column expects a value
 
 **`note` field on prescription herbs:**
 - Use for any italic annotation below the action bubbles
-- Common uses: `'root'`, `'Replaced initial Ashwagandha — caused irritability'`, `'fresh herb preferred'`
+- Common uses: `'root'`, `'Replaced initial Ashwagandha - caused irritability'`, `'fresh herb preferred'`
 - Omit the `note` column entirely if there's nothing to add
 
 ---
 
-### Block 3 — Sync herb_primary_actions
+### Block 3 - Sync herb_primary_actions
 
 ```sql
 DO $$
@@ -177,7 +182,7 @@ END $$;
 
 ---
 
-### Block 4 — Subjective notes
+### Block 4 - Subjective notes
 
 **Sort order range: 200–590.** This avoids collisions with general notes (10–190).
 
@@ -224,11 +229,11 @@ END $$;
 **Common heading labels used so far:**
 `'Primary Health Concerns'`, `'Nutrition'`, `'Elimination'`, `'Energy and Mental State'`, `'Digestive Symptoms'`, `'Other Symptoms'`, `'Current Supplements'`
 
-Use whatever headings match the presenting picture — they don't need to match this list.
+Use whatever headings match the presenting picture - they don't need to match this list.
 
 ---
 
-### Block 5 — Objective notes
+### Block 5 - Objective notes
 
 **Sort order range: 600–790.**
 
@@ -293,7 +298,7 @@ For dietary/lifestyle plans:
 
 ## New herbs introduced by a case study require a full herb creation migration
 
-If a prescription herb is not yet in the DB, `ensure_herb` will create only a bare row (latin_name, common_name, plant_part). That is not enough. You must create a **companion migration** (NNN+1) that fully populates the herb per the `adding-herb-data-from-books.md` playbook:
+If a prescription herb is not yet in the DB, `ensure_herb` will create only a bare row (latin_name, common_name, plant_part). That is not enough. You must create a **companion migration** (NNN+1) that fully populates the herb per the `add-herb` skill:
 
 - Energetics, tone, synonyms
 - Primary actions for all relevant body systems
@@ -303,7 +308,7 @@ If a prescription herb is not yet in the DB, `ensure_herb` will create only a ba
 - All five external source checks (MM, Stockley's, Easley, Hoffmann, Tilgner)
 - MM SYNONYM_MAP update + parser re-run **after** migrations are run (herb must exist in DB first)
 
-The companion migration should note: `-- Created bare by ensure_herb in migration NNN — run NNN first`.
+The companion migration should note: `-- Created bare by ensure_herb in migration NNN - run NNN first`.
 
 **Do not ask the user to identify an unknown herb's latin name when the tradition context makes it determinable.** For example, "Bleeding Heart in the Michael Moore tradition" = *Dicentra formosa* (Pacific Bleeding Heart, native to the Pacific West). Resolve from tradition context before asking.
 
@@ -311,7 +316,7 @@ The companion migration should note: `-- Created bare by ensure_herb in migratio
 
 ## Verifying herbs against the database before writing the migration
 
-**Always query the DB for each herb before using `ensure_herb`.** If there is any uncertainty about the latin name or common name, raise it with the user before writing the migration — do not guess.
+**Always query the DB for each herb before using `ensure_herb`.** If there is any uncertainty about the latin name or common name, raise it with the user before writing the migration - do not guess.
 
 ```bash
 PGPASSWORD=postgres /opt/homebrew/Cellar/libpq/18.1/bin/psql \
@@ -329,7 +334,7 @@ PGPASSWORD=postgres /opt/homebrew/Cellar/libpq/18.1/bin/psql \
 
 **Rules:**
 - If there is an exact latin name match → use that row's `latin_name` and `common_name` exactly as stored.
-- If there is a near match (different species, alternate common name, or spelling variant) → **stop and ask the user** before proceeding. Example: source says "Albizia" but DB has `Albizia julibrissin` (Silk Tree) and `Albizia lebbeck` — these are clinically different; confirm which one is intended.
+- If there is a near match (different species, alternate common name, or spelling variant) → **stop and ask the user** before proceeding. Example: source says "Albizia" but DB has `Albizia julibrissin` (Silk Tree) and `Albizia lebbeck` - these are clinically different; confirm which one is intended.
 - If the herb is genuinely absent from the DB → `ensure_herb` will create it; confirm the latin name spelling is correct before doing so.
 - When in doubt, paste the candidate rows to the user and ask "is this the one?" One correction migration is much more disruptive than a quick confirmation.
 
@@ -337,9 +342,9 @@ PGPASSWORD=postgres /opt/homebrew/Cellar/libpq/18.1/bin/psql \
 
 See CLAUDE.md for the full list. Most relevant for case studies:
 
-- `herbal.ensure_herb('Althaea officinalis', 'marshmallow')` — no capital, no "root"
-- `herbal.ensure_herb('Glycyrrhiza glabra', 'Licorice')` — not "licorice root" as the herb name
-- `herbal.ensure_herb('Vitex agnus-castus', 'Vitex')` — may already exist as 'Chasteberry'; `ensure_herb` handles the conflict gracefully
+- `herbal.ensure_herb('Althaea officinalis', 'marshmallow')` - no capital, no "root"
+- `herbal.ensure_herb('Glycyrrhiza glabra', 'Licorice')` - not "licorice root" as the herb name
+- `herbal.ensure_herb('Vitex agnus-castus', 'Vitex')` - may already exist as 'Chasteberry'; `ensure_herb` handles the conflict gracefully
 - For herbs with plant-part splits (Taraxacum, Urtica dioica, etc.) use the 3-arg form: `herbal.ensure_herb('Taraxacum officinale', 'Dandelion', 'root')`
 
 ---
@@ -348,8 +353,8 @@ See CLAUDE.md for the full list. Most relevant for case studies:
 
 After running both migrations, the Case Study pill appears **first** in the disorder selector (before "Overall") in purple. The detail page renders in order:
 
-1. **SUBJECTIVE** (blue card) — demographics intro, then headed symptom groups
-2. **OBJECTIVE** (indigo card) — lab values and other measurables  
-3. **Notes** (green card) — lifestyle/Plan recommendations  
-4. **Actions Indicated** — assessment with herb bubbles  
-5. **Prescriptions** — herb cards with doses and italic notes
+1. **SUBJECTIVE** (blue card) - demographics intro, then headed symptom groups
+2. **OBJECTIVE** (indigo card) - lab values and other measurables  
+3. **Notes** (green card) - lifestyle/Plan recommendations  
+4. **Actions Indicated** - assessment with herb bubbles  
+5. **Prescriptions** - herb cards with doses and italic notes

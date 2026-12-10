@@ -1,6 +1,11 @@
+---
+name: infer-taste
+description: Rules for assigning first-pass taste (bitter, pungent, sweet) to a herb from its constituent profile, marked as inferred. Use when a herb lacks taste after its herb_constituents are populated, or when the user asks to infer taste.
+---
+
 # Inferring Taste from Constituents
 
-Rules for assigning first-pass taste to herbs based on constituent profile, with confidence levels and SQL patterns for marking values as inferred. Follows the same methodology as [inferring-energetics-from-constituents.md](inferring-energetics-from-constituents.md).
+Rules for assigning first-pass taste to herbs based on constituent profile, with confidence levels and SQL patterns for marking values as inferred. Follows the same methodology as the `infer-energetics` skill ([SKILL.md](../infer-energetics/SKILL.md)).
 
 Taste is the most subjective of the herbal properties and the most dependent on form of preparation, plant part, and processing. These rules assign the **dominant taste perception** of the whole herb in its most common preparation. Many herbs have a secondary or tertiary taste that cannot be captured by the single-value `taste_energetic` enum.
 
@@ -10,7 +15,7 @@ Taste is the most subjective of the herbal properties and the most dependent on 
 |---|---|---|
 | 171 | 17 | 10 bitter, 5 pungent, 2 sweet |
 | 172 | 100 | 62 bitter, 31 pungent, 7 sweet |
-| 191 | 3 | 3 bitter (cardiac glycoside rule — new rule added August 2026) |
+| 191 | 3 | 3 bitter (cardiac glycoside rule - new rule added August 2026) |
 | **Total** | **120** | **75 bitter, 36 pungent, 9 sweet** |
 
 ---
@@ -19,7 +24,7 @@ Taste is the most subjective of the herbal properties and the most dependent on 
 
 ### Bitter
 
-#### Iridoid / secoiridoid / epoxide iridoid glycoside — High confidence
+#### Iridoid / secoiridoid / epoxide iridoid glycoside - High confidence
 
 Iridoid and secoiridoid glycosides are the dominant bitter principles in the Gentianaceae, Plantaginaceae, Scrophulariaceae, and related families. The bitterness of gentian, devil's claw, bogbean, and centaury all derive from this compound class. Epoxide iridoids (valepotriates) in Valerian are structurally related and similarly bitter.
 
@@ -31,7 +36,7 @@ Iridoid and secoiridoid glycosides are the dominant bitter principles in the Gen
 
 ---
 
-#### Sesquiterpene lactone — High confidence
+#### Sesquiterpene lactone - High confidence
 
 Sesquiterpene lactones are the primary bitter principles of the Asteraceae family. The compound class is structurally diverse but universally bitter. The α-methylene-γ-lactone moiety binds to taste receptors and also drives the anti-inflammatory activity.
 
@@ -40,13 +45,13 @@ Sesquiterpene lactones are the primary bitter principles of the Asteraceae famil
 **Herbs (confirmed):** Burdock, Blessed Thistle, Chicory, Feverfew, Wild Lettuce
 
 **Confounders:**
-- **Chamomile**: matricin (sesquiterpene lactone, High/Major in profiles) fires the bitter rule, but alpha-bisabolol and chamazulene (3 sesquiterpene volatile categories at primary/major in herb_constituents) also fire the pungent rule. Chamomile is both bitter and aromatic. **Skip** — genuinely ambiguous; do not infer taste.
-- **Mugwort**: artabsin (sesquiterpene lactone, moderate — NOT major+). Bitter rule does not fire. Pungent rule fires from 3 volatile categories. Assigned pungent.
+- **Chamomile**: matricin (sesquiterpene lactone, High/Major in profiles) fires the bitter rule, but alpha-bisabolol and chamazulene (3 sesquiterpene volatile categories at primary/major in herb_constituents) also fire the pungent rule. Chamomile is both bitter and aromatic. **Skip** - genuinely ambiguous; do not infer taste.
+- **Mugwort**: artabsin (sesquiterpene lactone, moderate - NOT major+). Bitter rule does not fire. Pungent rule fires from 3 volatile categories. Assigned pungent.
 - **Chicory**: co-occurring inulin (polysaccharide) fires the sweet rule, but bitter sesquiterpene lactones dominate taste perception in the whole root. Bitter overrides sweet.
 
 ---
 
-#### Anthraquinone — High confidence
+#### Anthraquinone - High confidence
 
 Anthraquinone glycosides produce both the cooling temperature energetic and the bitter taste. The rule was established empirically across 6 herbs in the energetics dataset with no counter-examples.
 
@@ -56,7 +61,7 @@ Anthraquinone glycosides produce both the cooling temperature energetic and the 
 
 ---
 
-#### Flavan-3-ol (catechin) — High confidence
+#### Flavan-3-ol (catechin) - High confidence
 
 Flavan-3-ols (epicatechin, EGCG, catechin) produce the characteristic bitter/astringent taste of green tea, black tea, and catechu. At major or primary concentrations, they define the taste experience.
 
@@ -68,7 +73,7 @@ Note: Flavan-3-ols also fire the drying moisture rule in energetics inference. B
 
 ---
 
-#### Alpha/beta hop acid and acylphloroglucinol — High confidence
+#### Alpha/beta hop acid and acylphloroglucinol - High confidence
 
 Humulone and lupulone (alpha and beta acids of hops) and hyperforin (acylphloroglucinol of St. John's Wort) are resinous bitter compounds unique to their respective herbs. No general rule covers this class; these are named-compound assignments.
 
@@ -76,7 +81,7 @@ Humulone and lupulone (alpha and beta acids of hops) and hyperforin (acylphlorog
 
 ---
 
-#### Alkaloid — Moderate confidence
+#### Alkaloid - Moderate confidence
 
 Alkaloids are almost universally bitter to the human palate. The rule applies broadly across alkaloid subclasses (isoquinoline, quinolizidine, purine, pyrrolizidine, phenethylamine, piperidine, indole, beta-carboline). Confidence is **Moderate** because:
 
@@ -94,7 +99,7 @@ Alkaloids are almost universally bitter to the human palate. The rule applies br
 
 ---
 
-#### Ellagitannin / condensed tannin — Moderate confidence
+#### Ellagitannin / condensed tannin - Moderate confidence
 
 High-molecular-weight tannins (ellagitannins, gallotannins, proanthocyanidins) produce a characteristic astringent-bitter taste. "Astringent" is not a taste in the five-taste model so these herbs are mapped to **bitter**. Confidence is **Moderate** because tannin bitterness is often secondary to the puckering astringency that dominates the sensory experience.
 
@@ -103,11 +108,11 @@ High-molecular-weight tannins (ellagitannins, gallotannins, proanthocyanidins) p
 **Herbs (confirmed):** Agrimony, Raspberry, Blackberry, Cranesbill, Horse Chestnut, White Pond Lily, Witch Hazel
 
 **Confounders:**
-- **Indian Gooseberry (Amla)**: emblicanins (ellagitannin, High/Marker → bitter) but Amla is traditionally classified as primarily **sour** from its very high organic acid content. The organic acid signal is not captured in current constituent data. Skipped — traditional sour classification probably correct.
+- **Indian Gooseberry (Amla)**: emblicanins (ellagitannin, High/Marker → bitter) but Amla is traditionally classified as primarily **sour** from its very high organic acid content. The organic acid signal is not captured in current constituent data. Skipped - traditional sour classification probably correct.
 
 ---
 
-#### Labdane diterpene (marrubiin) — High confidence, herb-specific
+#### Labdane diterpene (marrubiin) - High confidence, herb-specific
 
 Marrubiin is the established bitter principle of Horehound (*Marrubium vulgare*) and has been formally assessed in bitter tonic pharmacology. This is a **named-compound exception**, not a general rule for labdane diterpenes (e.g., forskolin from Coleus does not produce bitter taste).
 
@@ -115,9 +120,9 @@ Marrubiin is the established bitter principle of Horehound (*Marrubium vulgare*)
 
 ---
 
-#### Cardenolide / bufadienolide cardiac glycoside — High confidence (mechanism-based)
+#### Cardenolide / bufadienolide cardiac glycoside - High confidence (mechanism-based)
 
-Cardenolides (e.g., convallatoxin, evobioside, digitoxin) and bufadienolides (e.g., scillaren A, proscillardin A) are intensely bitter by direct TAS2R bitter taste receptor activation — the same mechanism responsible for the well-documented bitterness of Digitalis glycosides. This rule is established from pharmacological mechanism rather than dataset correlation, which is why it is classified High confidence despite having fewer than 5 confirmed examples in the current herb dataset. All three cardiac-glycoside-dominant herbs in this DB are confirmed bitter in primary literature.
+Cardenolides (e.g., convallatoxin, evobioside, digitoxin) and bufadienolides (e.g., scillaren A, proscillardin A) are intensely bitter by direct TAS2R bitter taste receptor activation - the same mechanism responsible for the well-documented bitterness of Digitalis glycosides. This rule is established from pharmacological mechanism rather than dataset correlation, which is why it is classified High confidence despite having fewer than 5 confirmed examples in the current herb dataset. All three cardiac-glycoside-dominant herbs in this DB are confirmed bitter in primary literature.
 
 **Threshold:** cardenolide glycoside, cardenolide cardiac glycoside, cardiac glycoside, or bufadienolide glycoside at **major or primary** in `herb_constituents`. Generic "cardiac glycosides" category entries at major also fire the rule. The threshold excludes trace/minor cardiac glycoside contamination (e.g., some Digitalis leaves at negligible cardenolide content).
 
@@ -131,7 +136,7 @@ Cardenolides (e.g., convallatoxin, evobioside, digitoxin) and bufadienolides (e.
 
 ### Pungent
 
-#### 3+ distinct volatile monoterpene/terpenoid subcategories — High confidence
+#### 3+ distinct volatile monoterpene/terpenoid subcategories - High confidence
 
 The volatile oil dominated herbs of the Lamiaceae, Apiaceae, Cupressaceae, and related families are pungent. The rule fires when three or more distinct subcategories of volatile terpenoids are present. This approach tolerates the fact that individual monoterpenes may differ between specimens and cultivars; the pattern of diversity is more reliable than any single compound.
 
@@ -148,15 +153,15 @@ Counts from the two tables are summed. The combined count captures herbs with ri
 **Herbs (confirmed):** Hyssop, Peppermint, Sage, Juniper, Lemon Balm, Agastache, Aniseed, Asian Mint, Balsam of Peru, Basil, Bergamot, Buchu, Cinnamon, Clary Sage, Coriander, Dill, Dwarf Pine, Eucalyptus, Guggul, Holy Basil, Marjoram, Mugwort, Myrrh, Neroli, Osha, Sassafras, Scots Pine, Southernwood, Sweet Orange, Tansy, Tea Tree, Thuja, Tolu Balsam, Wild Carrot, Yerba Mansa, Ylang Ylang
 
 **Confounders:**
-- **Chamomile**: 3 volatile sesquiterpene categories from herb_constituents (primary/major) → pungent rule fires. Also has sesquiterpene lactone matricin in profiles → bitter rule fires from profiles. Genuinely ambiguous. **Skip** — both signals are substantial.
+- **Chamomile**: 3 volatile sesquiterpene categories from herb_constituents (primary/major) → pungent rule fires. Also has sesquiterpene lactone matricin in profiles → bitter rule fires from profiles. Genuinely ambiguous. **Skip** - both signals are substantial.
 - **Mugwort**: artabsin (sesquiterpene lactone) at **moderate** (not major+) → bitter rule does NOT fire. Pungent rule fires (3 volatile categories). Assigned pungent.
 - **Boldo**: 3 volatile categories → pungent fires. Boldine alkaloid at High/Marker → bitter fires. Bitter assigned as pharmacologically primary.
 - **Stoneroot**: alkaloids at major + 3 volatile categories. Both signals are substantial. **Skip**.
-- **Benzoin**: resin-dominant with volatile subclasses in profiles (3 total), but the taste is characteristically sweet-balsamic rather than pungent. **Skip** — resin-only pungent signal with atypical taste character.
+- **Benzoin**: resin-dominant with volatile subclasses in profiles (3 total), but the taste is characteristically sweet-balsamic rather than pungent. **Skip** - resin-only pungent signal with atypical taste character.
 
 ---
 
-#### Phenylpropanoid at moderate+ — High confidence
+#### Phenylpropanoid at moderate+ - High confidence
 
 Phenylpropanoids (trans-anethole, eugenol, cinnamaldehyde, safrole, methyleugenol) are the dominant volatile compounds in spices and strongly pungent herbs. This rule fires in addition to or instead of the volatile count rule.
 
@@ -168,7 +173,7 @@ Phenylpropanoids (trans-anethole, eugenol, cinnamaldehyde, safrole, methyleugeno
 
 ### Sweet
 
-#### Polysaccharide / mucilage at major/primary — High confidence
+#### Polysaccharide / mucilage at major/primary - High confidence
 
 Mucilaginous polysaccharides form the physical substance of sweet-tasting demulcent herbs. The sweetness arises from the neutral polysaccharide backbone coating the mucous membranes rather than from discrete taste receptor binding. Presence of minor bitter alkaloids or iridoids does not override the dominant sweet-mucilaginous perception when polysaccharide is at primary level.
 
@@ -179,7 +184,7 @@ Mucilaginous polysaccharides form the physical substance of sweet-tasting demulc
 **Herbs (confirmed):** Marshmallow, Linden, Coltsfoot, Comfrey (root and leaf), Couch Grass, Dang Shen, Iceland Moss, Mullein leaf
 
 **Conflict resolution rules:**
-- **Sweet vs bitter (iridoid):** If polysaccharide is at **primary** and iridoid is at **major**, assign sweet. Example: Mullein leaf. If both are at primary, evaluate traditional description — Mullein = sweet.
+- **Sweet vs bitter (iridoid):** If polysaccharide is at **primary** and iridoid is at **major**, assign sweet. Example: Mullein leaf. If both are at primary, evaluate traditional description - Mullein = sweet.
 - **Sweet vs bitter (alkaloid):** If polysaccharide is at **primary** and alkaloid is at **major**, assign sweet. Example: Comfrey. Alkaloids may be pharmacologically active but are taste-secondary at these concentrations.
 - **Sweet vs bitter (sesquiterpene lactone):** If sesquiterpene lactone is at **major or primary**, bitter wins regardless of polysaccharide level. Example: Chicory has inulin at major AND lactucin at major → bitter.
 
@@ -192,7 +197,7 @@ Mucilaginous polysaccharides form the physical substance of sweet-tasting demulc
 
 ### Sour
 
-#### Organic acid at major/primary — High confidence
+#### Organic acid at major/primary - High confidence
 
 **Threshold:** major or primary in `herb_constituents`.
 
@@ -209,7 +214,7 @@ No herbs in the current dataset have been assigned sour by inference.
 
 ### Salty
 
-#### Mineral at major/primary — Moderate confidence
+#### Mineral at major/primary - Moderate confidence
 
 **Threshold:** major or primary in `herb_constituents`.
 

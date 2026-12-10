@@ -1,8 +1,13 @@
+---
+name: extract-slide-text
+description: Extract text from Zoom slide screenshots embedded in an Obsidian note and insert each slide's title and body text around the image, preserving existing notes. Use when the user wants slide text pulled out of screenshot-heavy Obsidian class notes.
+---
+
 # Extracting Slide Text from Obsidian Zoom Screenshot Notes
 
 ## Purpose
 
-When you take screenshots during a Zoom class and embed them in Obsidian, this workflow extracts the text from each slide image and inserts it into the note — with the slide title as a `# header` above the image and the body text below it. Your existing handwritten notes are preserved in place.
+When you take screenshots during a Zoom class and embed them in Obsidian, this workflow extracts the text from each slide image and inserts it into the note - with the slide title as a `# header` above the image and the body text below it. Your existing handwritten notes are preserved in place.
 
 ## When to Use
 
@@ -42,7 +47,7 @@ Each image is a slide from the presentation.
 
 Your task: Read each image file and extract its text. Write results to `/tmp/slide_extraction_batch_N.txt`.
 
-OUTPUT FORMAT — write each slide entry exactly like this:
+OUTPUT FORMAT - write each slide entry exactly like this:
 ---SLIDE---
 Screenshot YYYY-MM-DD_XXXXXXXXXX.jpg
 HEADER: <title text if clearly present at top of slide, else leave blank>
@@ -142,7 +147,7 @@ for n in range(1, 6):
 
 print(f"Loaded {len(slides)} slides")
 
-# 2. Read the original note — UPDATE THESE PATHS
+# 2. Read the original note - UPDATE THESE PATHS
 INPUT = '/path/to/your/Obsidian Note.md'
 OUTPUT = '/tmp/note_updated.md'
 
@@ -258,11 +263,11 @@ cp /tmp/note_updated.md "path/to/Note.md"
 
 ## Notes and Edge Cases
 
-- **Image-only slides** (herb photos, diagrams with no text): the slide header still appears as `# Herb Name`, and no body text is emitted — so you just get a clean header above the photo.
+- **Image-only slides** (herb photos, diagrams with no text): the slide header still appears as `# Herb Name`, and no body text is emitted - so you just get a clean header above the photo.
 - **Mid-sentence screenshots** (where a screenshot was accidentally taken while typing): the partial text from before/after the embed is preserved as user notes below the image.
-- **`?slide` markers**: passed through as-is — they mark slides that weren't captured.
+- **`?slide` markers**: passed through as-is - they mark slides that weren't captured.
 - **Empty bullets** (`- ` with nothing after): converted to blank lines.
-- **User notes after a blank line**: if there's a blank line between the image and the user's notes in the original, those notes appear as standalone pass-through text rather than attached user notes — they still appear in the right position in the file.
+- **User notes after a blank line**: if there's a blank line between the image and the user's notes in the original, those notes appear as standalone pass-through text rather than attached user notes - they still appear in the right position in the file.
 - **Batch count**: 36 images per agent works well. For larger decks (>200), consider 30 per batch.
 
 ---

@@ -483,7 +483,7 @@ export function InferredEnergeticsModal({
           )}
 
           <p className="text-xs text-gray-400 border-t border-gray-100 pt-4">
-            Rules source: <span className="font-mono">docs/inferring-energetics-from-constituents.md</span>.
+            Rules source: <span className="font-mono">.claude/skills/infer-energetics/SKILL.md</span>.
             Tone is never inferred from constituents.
           </p>
         </div>

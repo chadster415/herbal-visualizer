@@ -1,3 +1,8 @@
+---
+name: add-constituents
+description: Enrich herbs with general constituents (herb_constituents), write constituent_profiles migrations from pasted tables, and clean up duplicate herb stubs. Use when the user asks to add constituents, pastes a Constituent/Class/Subclass/Importance/Status table, or continues the constituent enrichment batches.
+---
+
 # Adding General Constituents to Herbs
 
 This guide covers the workflow for enriching herbs that have few or no general constituents (`herb_constituents` table), and for cleaning up duplicate/synonym herb stubs.
@@ -5,8 +10,8 @@ This guide covers the workflow for enriching herbs that have few or no general c
 ## Context
 
 The DB has two constituent data systems:
-- **`constituent_profiles`** — flat import from the Herb Constituent Database CSV; authoritative; user-provided
-- **`herb_constituents`** — general constituents shown on the herb detail page; Claude researches these from the web
+- **`constituent_profiles`** - flat import from the Herb Constituent Database CSV; authoritative; user-provided
+- **`herb_constituents`** - general constituents shown on the herb detail page; Claude researches these from the web
 
 This guide covers **`herb_constituents`** only.
 
@@ -89,7 +94,7 @@ END $$;
 
 ### Known pending: Kola
 
-**Kola** (*Cola acuminata*, id=150) and **Kola Nut** (*Cola vera*, id=615) have identical constituent data but **conflicting primary actions** — one has Nervine Stimulant, the other Nervine Relaxant. Also: Cola acuminata has 3 secondary actions vs Cola vera's 1. Requires human review before merging.
+**Kola** (*Cola acuminata*, id=150) and **Kola Nut** (*Cola vera*, id=615) have identical constituent data but **conflicting primary actions** - one has Nervine Stimulant, the other Nervine Relaxant. Also: Cola acuminata has 3 secondary actions vs Cola vera's 1. Requires human review before merging.
 
 ## Adding Constituents
 

@@ -1,3 +1,8 @@
+---
+name: add-class-notes
+description: Parse a BHC Apprenticeship class's Obsidian notes into DB migrations: class note snippets, keywords, ailment synonyms, herb pairs, and quiz questions. Use when the user says "add class NN", "parse class notes", or names a BHC class number to ingest.
+---
+
 # Playbook: Parsing Class Notes into the DB
 
 Use this guide when adding a new BHC class. Hand it to Claude along with the note files and the request "parse class notes for Class NN".
@@ -25,13 +30,13 @@ The `class_name` value to use in the DB is the filename prefix, e.g.:
 ## What to produce
 
 One SQL migration:
-- `{N}_class_{nn}_{slug}_data.sql` — snippets (with source_block), keywords, ailment search synonyms
+- `{N}_class_{nn}_{slug}_data.sql` - snippets (with source_block), keywords, ailment search synonyms
 
 The schema (tables `class_note_snippets` and `herb_keywords`) already exists from migration 214. The `source_block` column exists from migration 216. The `ailment_search_terms` table (for disorder search synonyms) exists from migration 217. No schema migrations needed for additional classes.
 
 ---
 
-## Step 1 — Fetch the herb DB and existing ailment keywords
+## Step 1 - Fetch the herb DB and existing ailment keywords
 
 Run these at the start using the local Supabase instance:
 ```bash
@@ -46,19 +51,19 @@ For multi-query steps, chain with multiple `-c` flags or use `-f` with a temp SQ
 
 Build a working lookup: `common_name → id` and `latin_name → id`. Also include synonyms from `herb_synonyms` if that table exists.
 
-Keep the ailment keyword list visible throughout Steps 2–4 — you will compare new keyword candidates against it before creating them.
+Keep the ailment keyword list visible throughout Steps 2–4 - you will compare new keyword candidates against it before creating them.
 
 ---
 
-## Step 2 — Identify herb mentions
+## Step 2 - Identify herb mentions
 
 Read both note files. For each line/bullet:
 
-1. **Bold or italic herb names** — `**Vitex**`, `*Astragalus*` — highest confidence
-2. **Capitalized bare names** — `Shepherd's Purse`, `Milk Thistle` — high confidence
-3. **Lowercase mentions** — `dong quai`, `vitex`, `nettles` — match case-insensitively
+1. **Bold or italic herb names** - `**Vitex**`, `*Astragalus*` - highest confidence
+2. **Capitalized bare names** - `Shepherd's Purse`, `Milk Thistle` - high confidence
+3. **Lowercase mentions** - `dong quai`, `vitex`, `nettles` - match case-insensitively
 
-**Abbreviations used in class notes** — expand before processing:
+**Abbreviations used in class notes** - expand before processing:
 | Abbreviation | Meaning | Notes |
 |---|---|---|
 | AI | Anti-inflammatory | Very common in Lisa's notes; never "artificial intelligence" |
@@ -67,7 +72,7 @@ Read both note files. For each line/bullet:
 | AS | Antispasmodic | |
 | OGR | Oregon Grape Root | DB: Oregon Grape (Mahonia aquifolium, id=33) |
 | SJW | St. John's Wort | DB: St. John's Wort (Hypericum perforatum) |
-| FE | Flower Essence | Not a tincture — note in snippet but don't create a menstruum entry |
+| FE | Flower Essence | Not a tincture - note in snippet but don't create a menstruum entry |
 | Vit | Vitamin | e.g., "Vit D" → Vitamin D supplement |
 | AFAB | Assigned Female at Birth | Context only; not an herb/supplement |
 | AMAB | Assigned Male at Birth | Context only; not an herb/supplement |
@@ -92,30 +97,30 @@ Read both note files. For each line/bullet:
 | Corn silk | Corn Silk (Zea mays) |
 | Hawthorn berry / Hawthorn leaf | Hawthorn (Crataegus spp., berry or leaf) |
 
-**Vitamins and minerals — check `herbal.supplements` first:**
+**Vitamins and minerals - check `herbal.supplements` first:**
 Vitamins (Vitamin A, B1–B12, C, D, E, K) and minerals (Zinc, Iron, Magnesium, etc.) are in the `supplements` table as first-class entities, exactly like herbs. When the notes mention one by name, look it up by name in `supplements`. If it's there, create a snippet with `supplement_id` instead of `herb_id` (see Step 3). Do **not** skip them as "supplements".
 
-Examples in DB: Zinc (id=24), Vitamin D (id=11), Vitamin C (id=10), Magnesium — check with:
+Examples in DB: Zinc (id=24), Vitamin D (id=11), Vitamin C (id=10), Magnesium - check with:
 ```sql
 SELECT id, name, category FROM herbal.supplements ORDER BY category, name;
 ```
 
-**Medicinal herbs not yet in the DB — ADD them, don't skip:**
-If a named medicinal herb is mentioned in the notes but is not found in `herbal.herbs`, add it first using the [adding-herb-data-from-books playbook](adding-herb-data-from-books.md). Do not skip real herbs just because they are absent from the DB.
+**Medicinal herbs not yet in the DB - ADD them, don't skip:**
+If a named medicinal herb is mentioned in the notes but is not found in `herbal.herbs`, add it first using the `add-herb` skill ([SKILL.md](../add-herb/SKILL.md)). Do not skip real herbs just because they are absent from the DB.
 
-**Skip these — not in the DB and not appropriate to add:**
+**Skip these - not in the DB and not appropriate to add:**
 - Preparations: castor oil, fire cider, castor pack, honey, apple cider vinegar
 - Foods with no DB entry: blueberries, eggs, shellfish, cherries (check herbs and supplements before skipping)
-- Flax seed IS in the herbs DB (Flax, Linum usitatissimum) — do not skip it
+- Flax seed IS in the herbs DB (Flax, Linum usitatissimum) - do not skip it
 - Vague category words: "a lymphatic", "carminatives", "adaptogens" (the category, not a specific herb)
 
 **Plant-part disambiguation:**
-When the notes say "dandelion root" vs "dandelion leaf" — use the part-specific DB entry.
+When the notes say "dandelion root" vs "dandelion leaf" - use the part-specific DB entry.
 When the notes are ambiguous (just "nettle"), default to leaf.
 
 ---
 
-## Step 2a — Scan for herb pairs
+## Step 2a - Scan for herb pairs
 
 During the same reading pass as Step 2, watch for any two herbs explicitly noted as working well together. These get added to `herbal.herb_pairs` (the same table used for Priest & Priest and Ganora pairs).
 
@@ -182,12 +187,12 @@ Use `'BHC Apprenticeship class notes'` as the source unless the instructor attri
 
 ---
 
-## Step 3 — Extract snippets
+## Step 3 - Extract snippets
 
 For each herb **or supplement** mention, capture:
 - **`herb_id` / `supplement_id`**: Use `herb_id` for herbs; use `supplement_id` for vitamins and minerals found in `herbal.supplements`. Exactly one must be set per row.
 - **`snippet_text`**: The bullet or sentence that mentions the herb or supplement. Include enough context to be clinically meaningful. For list formulas ("calendula, plantain, rose, yarrow"), include the full list and its purpose.
-- **`section_header`**: The most specific header directly above the bullet (`####` > `###` > `##`). Clean it: remove "Decoction for", "Tinctures for", "Bath for" — keep the clinical subject.
+- **`section_header`**: The most specific header directly above the bullet (`####` > `###` > `##`). Clean it: remove "Decoction for", "Tinctures for", "Bath for" - keep the clinical subject.
 - **`source_block`**: The full verbatim text of the section (from the header down to the next header at the same level). All snippets sharing the same `(note_type, section_header)` get the same source_block. If two raw headers clean to the same section_header (e.g. "## Decoction for Vaginitis" and "## Bath for Vaginitis" both → `Vaginitis`), concatenate both blocks with a blank line between them and label each with a bold heading (e.g. `**Decoction:**` / `**Bath:**`).
 - **`note_type`**: `'generated'` or `'personal'`
 - **`sort_order`**: Use sequential integers (10, 20, 30...) within each note file. Generated notes start at 10, personal notes also start at 10 (the note_type column distinguishes them).
@@ -201,7 +206,7 @@ VALUES
   (24, 'Zinc depletion through semen expression …', 'BHC - Class NN - …', 'generated', 'Section', 10, '…source…');
 ```
 
-**Keywords for supplements** — use `supplement_id` instead of `herb_id`, and the partial index for ON CONFLICT:
+**Keywords for supplements** - use `supplement_id` instead of `herb_id`, and the partial index for ON CONFLICT:
 ```sql
 INSERT INTO herbal.herb_keywords (supplement_id, keyword, category) VALUES
   (24, 'low testosterone', 'ailment'),
@@ -209,7 +214,7 @@ INSERT INTO herbal.herb_keywords (supplement_id, keyword, category) VALUES
 ON CONFLICT (supplement_id, keyword) WHERE supplement_id IS NOT NULL DO NOTHING;
 ```
 
-**Guard block for supplement snippets** — use a supplement-specific check since the herb guard uses class_name + herb presence:
+**Guard block for supplement snippets** - use a supplement-specific check since the herb guard uses class_name + herb presence:
 ```sql
 DO $$
 BEGIN
@@ -239,36 +244,36 @@ Strip procedural words from the front: "Decoction for", "Tinctures for", "Bath f
 
 ---
 
-## Step 4 — Extract keywords
+## Step 4 - Extract keywords
 
 For each herb, extract **medically meaningful** keywords from:
 1. The section headers where the herb appears
 2. The sub-bullets describing the herb's use
 
 **Keep:** conditions, ailments, symptoms, therapeutic actions/properties.
-**Drop:** procedural words — decoction, tincture, tea, bath, infusion, blend, protocol, formula, preparation, extraction.
+**Drop:** procedural words - decoction, tincture, tea, bath, infusion, blend, protocol, formula, preparation, extraction.
 
 Examples:
 - `## Decoction for Vaginitis` → keyword `vaginitis`
 - `## Fibroids and Uterine Health` → keywords `fibroids`, `uterine health`
 - `- Vitex for hormonally induced symptoms` → keywords `hormonal imbalance`, `hormonal support`
-- `- Milk Thistle — helps with elimination of all things, enabling hormones to then be better processed` → keywords `liver support`, `estrogen metabolism`, `hormonal support`
-- `- Uva ursi — Antimicrobial, anti-inflammatory` → keywords `antimicrobial`, `anti-inflammatory` (category = 'action')
+- `- Milk Thistle - helps with elimination of all things, enabling hormones to then be better processed` → keywords `liver support`, `estrogen metabolism`, `hormonal support`
+- `- Uva ursi - Antimicrobial, anti-inflammatory` → keywords `antimicrobial`, `anti-inflammatory` (category = 'action')
 
 **Categories:**
-- `ailment` — a condition or disease (fibroids, vaginitis, UTI, anxiety, heavy bleeding, premenopause)
-- `symptom` — a specific sign (headache, fatigue, cramps, base of skull headache)
-- `action` — a therapeutic property (adaptogen, anti-inflammatory, hemostatic, sedative, diuretic)
-- `general` — misc that doesn't fit above (perineal care, sitz bath)
+- `ailment` - a condition or disease (fibroids, vaginitis, UTI, anxiety, heavy bleeding, premenopause)
+- `symptom` - a specific sign (headache, fatigue, cramps, base of skull headache)
+- `action` - a therapeutic property (adaptogen, anti-inflammatory, hemostatic, sedative, diuretic)
+- `general` - misc that doesn't fit above (perineal care, sitz bath)
 
 **Before creating a new `ailment` keyword, check the existing keyword list from Step 1 and apply this judgment:**
 
 | Situation | Rule |
 |---|---|
 | New phrase is identical to an existing keyword | Use the existing keyword |
-| New phrase is a synonym or variant phrasing of an existing keyword | Use the existing keyword — don't add a near-duplicate |
+| New phrase is a synonym or variant phrasing of an existing keyword | Use the existing keyword - don't add a near-duplicate |
 | New phrase captures a meaningfully distinct clinical concept | Create a new keyword |
-| Unsure | Prefer merging — fewer, cleaner keywords are better than many similar ones |
+| Unsure | Prefer merging - fewer, cleaner keywords are better than many similar ones |
 
 **Examples:**
 - Notes say "menorrhagia" → use existing `heavy bleeding` (plain-English version is already in DB)
@@ -280,7 +285,7 @@ Document any merge decisions in the migration header comments.
 
 ---
 
-## Step 5 — Generate ailment search synonyms
+## Step 5 - Generate ailment search synonyms
 
 For every **new** `ailment` keyword introduced by this class (i.e., not already in `ailment_search_terms`), generate 3–6 search synonyms. These let the disorder search box surface inferred ailments even when the user types a related term they'd naturally reach for.
 
@@ -300,7 +305,7 @@ For every **new** `ailment` keyword introduced by this class (i.e., not already 
 SELECT ailment_keyword FROM herbal.ailment_search_terms ORDER BY ailment_keyword;
 ```
 
-**SQL pattern — use ON CONFLICT DO NOTHING so it's re-runnable:**
+**SQL pattern - use ON CONFLICT DO NOTHING so it's re-runnable:**
 ```sql
 INSERT INTO herbal.ailment_search_terms (ailment_keyword, synonyms) VALUES
   ('new ailment keyword',   ARRAY['synonym one', 'synonym two', 'synonym three']),
@@ -330,7 +335,7 @@ Reference migration: `481_ailment_patterns.sql` (Sleep Support). Use `ON CONFLIC
 
 ---
 
-## Step 6 — Write the migration
+## Step 6 - Write the migration
 
 Use this guard at the top of the snippets INSERT block to make the migration re-runnable:
 
@@ -354,7 +359,7 @@ BEGIN
 END $$;
 ```
 
-For keywords, use `ON CONFLICT (herb_id, keyword) DO NOTHING` — the UNIQUE constraint handles idempotency automatically.
+For keywords, use `ON CONFLICT (herb_id, keyword) DO NOTHING` - the UNIQUE constraint handles idempotency automatically.
 
 Include a comment block at the top of the migration listing:
 - Which files were parsed
@@ -363,10 +368,10 @@ Include a comment block at the top of the migration listing:
 
 ---
 
-## Step 7 — Verify before asking user to run
+## Step 7 - Verify before asking user to run
 
 Before writing the final migration, verify:
-1. Every `herb_id` actually exists in `herbal.herbs` — no orphan foreign keys
+1. Every `herb_id` actually exists in `herbal.herbs` - no orphan foreign keys
 2. Every snippet is attributed to the right `note_type`
 3. No procedural words made it into keywords
 4. The `class_name` string is an exact match to the filename prefix (copy-paste it)
@@ -374,19 +379,19 @@ Before writing the final migration, verify:
 
 ---
 
-## Step 8 — Generate class quiz questions
+## Step 8 - Generate class quiz questions
 
 After completing the snippets migration, generate quiz questions for this class. Create a separate migration file: `{N+1}_class_{nn}_{slug}_quiz.sql`
 
 **Table schema** (already exists from migration 232):
-- `class_name` — exact match to the class_name used in snippet migration
-- `question_text` — the question
-- `option_a` through `option_d` — four answer choices  
-- `correct_option` — 'a', 'b', 'c', or 'd'
-- `explanation` — 1-2 sentences explaining why the correct answer is right
-- `snippet_text` — the verbatim note passage that supports the answer (taken directly from the snippets you just inserted)
-- `section_header` — the section this snippet came from (same value as in class_note_snippets)
-- `sort_order` — 10, 20, 30... up to `target × 10`
+- `class_name` - exact match to the class_name used in snippet migration
+- `question_text` - the question
+- `option_a` through `option_d` - four answer choices  
+- `correct_option` - 'a', 'b', 'c', or 'd'
+- `explanation` - 1-2 sentences explaining why the correct answer is right
+- `snippet_text` - the verbatim note passage that supports the answer (taken directly from the snippets you just inserted)
+- `section_header` - the section this snippet came from (same value as in class_note_snippets)
+- `sort_order` - 10, 20, 30... up to `target × 10`
 
 **Determining question count:**
 
@@ -403,12 +408,12 @@ Round to the nearest 5 for cleanliness. A note with 6 herbs and 4 named facts �
 State the calculated target at the top of the quiz migration as a comment.
 
 **Question quality rules**:
-- Every question must be directly supported by a specific snippet from the class notes — use real herb names, dosages, and clinical relationships from the notes, not general knowledge
+- Every question must be directly supported by a specific snippet from the class notes - use real herb names, dosages, and clinical relationships from the notes, not general knowledge
 - `snippet_text` must be the actual note text (copy from the migration you just wrote)
 - Write a mix of question types: which herb treats X, what does herb Y do, what is the mechanism of Y, which herb is specific for condition Q, what is the safety consideration for herb Z
-- **Never test exact ml ratios within a formula** — knowing that Licorice is 10ml vs 30ml teaches nothing clinically useful
-- **Only test a dose if the dose itself carries clinical meaning** — e.g. Poke Root (very low dose, safety), Spearmint (30-day infusion protocol), Selenium (200mcg minimum 8 weeks). Do not test dosage just because a number appeared in the notes
-- Distractors (wrong options) must be plausible herbs or concepts from the same clinical domain — not obviously wrong
+- **Never test exact ml ratios within a formula** - knowing that Licorice is 10ml vs 30ml teaches nothing clinically useful
+- **Only test a dose if the dose itself carries clinical meaning** - e.g. Poke Root (very low dose, safety), Spearmint (30-day infusion protocol), Selenium (200mcg minimum 8 weeks). Do not test dosage just because a number appeared in the notes
+- Distractors (wrong options) must be plausible herbs or concepts from the same clinical domain - not obviously wrong
 - Vary the correct option position: don't put correct answer in 'a' every time
 
 **SQL pattern** (use a guard block identical to the snippet migration):

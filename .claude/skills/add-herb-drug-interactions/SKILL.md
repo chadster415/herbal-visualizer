@@ -1,6 +1,11 @@
+---
+name: add-herb-drug-interactions
+description: Load herb-drug interactions from a web source into herbal.herb_drug_interactions, one migration per source. Use when the user asks to add herb-drug interaction data or the next interaction source.
+---
+
 # Adding Herb-Drug Interaction Sources
 
-Each web source gets its own migration. The pattern is established — source 1 (ITM Online) is migration 463.
+Each web source gets its own migration. The pattern is established - source 1 (ITM Online) is migration 463.
 
 ## What exists
 
@@ -25,14 +30,14 @@ id, herb_id (FK → herbs), source_id (FK → sources), drug_or_class text, inte
 
 ## Playbook for each new source
 
-### Step 1 — Read the source file
+### Step 1 - Read the source file
 The HTML files live at:
 ```
 ~/Library/Mobile Documents/com~apple~CloudDocs/Archive/Classes/Health and Plants/BHC/Apprenticeship/App/Herb Drug Interactions/
 ```
-Read it with the Read tool (absolute path) — don't fetch the URL, the file is local.
+Read it with the Read tool (absolute path) - don't fetch the URL, the file is local.
 
-### Step 2 — Find matching herbs in the DB
+### Step 2 - Find matching herbs in the DB
 Run a broad psql query for all herb names mentioned in the source:
 ```bash
 PGPASSWORD=postgres /opt/homebrew/Cellar/libpq/18.6/bin/psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -c "
@@ -43,18 +48,18 @@ ORDER BY common_name;"
 ```
 Only insert rows for herbs confirmed in the DB. Skip anything not found.
 
-### Step 3 — Check next migration number
+### Step 3 - Check next migration number
 ```bash
 ls /Users/chadarmstrong/github/herbal-visualizer/supabase/migrations/ | tail -3
 ```
 Use the next sequential number (e.g., if last is 463, use 464).
 
-### Step 4 — Write the migration
+### Step 4 - Write the migration
 File: `supabase/migrations/NNN_herb_drug_interactions_<sourcename>.sql`
 
 Template:
 ```sql
--- Migration NNN: herb_drug_interactions — <Source Display Name>
+-- Migration NNN: herb_drug_interactions - <Source Display Name>
 -- Source: "<Full Title>" by <Author(s)>
 -- <URL>
 
@@ -90,14 +95,14 @@ END $$;
 **Key rules:**
 - One row per distinct drug/drug-class concern per herb. If a source says "may interact with anticoagulants AND may interact with MAO inhibitors," those are two rows.
 - If a source says "may interact with anticoagulants" without naming a specific drug, use a class name like `'Anticoagulants / Antiplatelets'`.
-- `severity` is nullable — only populate if the source explicitly rates it (e.g., "major", "moderate", "minor").
+- `severity` is nullable - only populate if the source explicitly rates it (e.g., "major", "moderate", "minor").
 - Use SQL `''` to escape single quotes inside strings (not `\'`).
 - No `--no-acl` in pg_dump; no `--if-exists` in migration (the table already exists).
 
-### Step 5 — No UI changes needed
+### Step 5 - No UI changes needed
 The UI already handles any number of sources generically. No TypeScript changes required for additional sources unless a new feature is needed.
 
-### Step 6 — Verify
+### Step 6 - Verify
 After the user runs the migration in the Supabase SQL Editor, confirm with:
 ```bash
 PGPASSWORD=postgres /opt/homebrew/Cellar/libpq/18.6/bin/psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -c "

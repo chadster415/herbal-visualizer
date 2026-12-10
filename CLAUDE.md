@@ -2,14 +2,12 @@
 
 > **Project path**: `~/github/herbal-visualizer` (symlink to the iCloud App directory — both paths resolve identically)
 
-## Guides
-- **[Parsing class notes](docs/parsing-class-notes.md)** — **Use this first when the user says "add class NN".** Covers finding the class files in the Obsidian vault, extracting snippets, keywords, ailment synonyms, herb pairs, and quiz questions into migrations. Includes the full checklist and SQL patterns. **If a medicinal herb in the notes is not yet in the DB, add it first using the adding-herb-data-from-books playbook — do not skip actual herbs.** Only skip non-herb items (foods, preparations, vague category words like "a lymphatic").
-- **[Adding herb data from books](docs/adding-herb-data-from-books.md)** — How to add contraindications, energetics, and body system actions from a printed materia medica source (Tilgner, Hoffmann, etc.). Covers all cases: herb already in DB, herb missing, batch imports, and terminology mapping. Includes external reference checks: MM Materia Medica, Stockley's, Easley's Dispensatory (`lib/te-materia-medica.ts`), Hoffmann's Medical Herbalism (`lib/dh-materia-medica.ts`), and Tilgner's Heart of the Earth (`lib/hote-materia-medica.ts`).
-- **[Adding case studies](docs/adding-case-studies.md)** — Full walkthrough for creating a SOAP-structured case study entry: migration blocks for disorder, lifestyle notes, actions indicated, prescriptions, Subjective notes (with headed sub-sections), and Objective notes. Includes sort order ranges, herb conventions, and action inference guide.
-- **[Inferring energetics from constituents](docs/inferring-energetics-from-constituents.md)** — Rules for assigning first-pass temperature/moisture energetics to herbs based on constituent profile, with confidence levels and SQL patterns for marking values as inferred. Tone cannot be reliably inferred; do not attempt.
-- **[Inferring taste from constituents](docs/inferring-taste-from-constituents.md)** — Rules for assigning first-pass taste (bitter/pungent/sweet/sour/salty) from constituent profile. Covers 7 bitter rules, 2 pungent rules, 1 sweet rule, conflict resolution hierarchy, and a table of skipped herbs with reasons. 117 herbs inferred across migrations 171–172.
-- **[Adding flowcharts](docs/adding-flowcharts.md)** - Converting an Obsidian Mermaid herb-selection flowchart into a content migration for the `flowchart_*` tables (schema 484, reference 485). Covers node/edge mapping, herb resolution, herb terms, and the `validate_flowchart` check.
-- **[Adding herb pairings from sources](docs/adding-herb-pairings-from-sources.md)** — End-to-end process for adding a batch of `herb_pairs` from a new book or primary source: identifying missing herbs, deduplicating multi-indication rows, writing the migration skeleton, handling pre-existing pairs, and the `source` field format. Includes a sources-loaded-so-far table.
+## Skills
+Workflow playbooks live as project skills in `.claude/skills/` (also symlinked from the App dir's `.claude/skills`). Each loads on demand from its description or by `/name`:
+- `/add-class-notes` - "add class NN". If a medicinal herb in the notes is missing from the DB, add it first with `/add-herb` - do not skip actual herbs. Only skip non-herb items (foods, preparations, vague category words like "a lymphatic").
+- `/add-herb` - new herb or herb data from books, including the five mandatory source checks (MM, Stockley's, Easley `lib/te-materia-medica.ts`, Hoffmann `lib/dh-materia-medica.ts`, Tilgner `lib/hote-materia-medica.ts`).
+- `/add-case-study`, `/add-flowchart`, `/add-herb-pairs`, `/add-herb-drug-interactions`, `/add-recipe`, `/add-constituents`, `/class-notes-synopsis`, `/extract-slide-text`
+- `/infer-energetics`, `/infer-taste` - rulebooks for inferred values; tone is never inferred.
 
 ## Class Notes Source Files
 

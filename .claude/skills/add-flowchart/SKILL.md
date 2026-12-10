@@ -1,3 +1,8 @@
+---
+name: add-flowchart
+description: Write a content migration for the flowchart_* tables, either converting an Obsidian Mermaid herb-selection flowchart or synthesizing one for a complaint from DB notes. Use when the user asks to add or update a herb selection flowchart in the app.
+---
+
 # Adding a Herb Selection Flowchart
 
 Flowcharts live in the database (schema: migration 484) and render in **Assessments → Herb Selection Flowcharts** as a walkthrough, an interactive map (React Flow + dagre), and a reference tab. Adding one is a single content migration. No code changes are needed.
@@ -47,7 +52,7 @@ PGPASSWORD=postgres /opt/homebrew/Cellar/libpq/18.6/bin/psql -h 127.0.0.1 -p 543
 "SELECT id, common_name, latin_name, coalesce(plant_part,'-'), is_tcm FROM herbal.herbs WHERE common_name ~* '(hawthorn|linden)' ORDER BY 2;"
 ```
 
-Reference herbs in the migration with `herbal.flowchart_herb_id('Latin name', 'part' or NULL)`. It **raises** if the herb isn't found, so a typo fails the migration. If an herb is missing from the DB, add it first (see `adding-herb-data-from-books.md`).
+Reference herbs in the migration with `herbal.flowchart_herb_id('Latin name', 'part' or NULL)`. It **raises** if the herb isn't found, so a typo fails the migration. If an herb is missing from the DB, add it first (see the `add-herb` skill).
 
 ## 3. Herb terms
 
