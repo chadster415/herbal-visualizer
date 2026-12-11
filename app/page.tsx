@@ -754,6 +754,7 @@ export default function Home() {
             onActionClick={handleActionClick}
             onActionNameClick={handleActionNameClick}
             onDisorderClick={handleDisorderClick}
+            onSystemClick={handleSystemClick}
             onRecipeClick={handleRecipeClick}
             selectedSupplementId={selectedSupplementId}
             onSupplementClick={handleSupplementClick}

@@ -13,6 +13,9 @@ import {
   normalizeItem, normalizeUsage, fetchAllRows, SOON_WINDOW_DAYS,
 } from '@/lib/inventory';
 import type { ReactNode } from 'react';
+import { PrepIcon, HerbThumb } from '@/components/PrepIcon';
+
+const HERB_IMAGES_BASE_URL = process.env.NEXT_PUBLIC_HERB_IMAGES_BASE_URL ?? '';
 
 interface HerbRow {
   id: number;
@@ -381,6 +384,7 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
   const [items, setItems] = useState<ItemRow[]>([]);
   const [locations, setLocations] = useState<LocationRow[]>([]);
   const [usage, setUsage] = useState<UsageRow[]>([]);
+  const [thumbs, setThumbs] = useState<Map<number, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [savingHerbs, setSavingHerbs] = useState<Set<number>>(new Set());
@@ -432,6 +436,16 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
       setLoading(false);
     }
     load();
+
+    // First uploaded image per herb, for card thumbnails (not needed to render the page)
+    supabase.from('herb_images').select('herb_id, image_key, thumbnail_key').order('created_at', { ascending: true })
+      .then(({ data }) => {
+        const m = new Map<number, string>();
+        for (const r of (data ?? []) as { herb_id: number; image_key: string; thumbnail_key: string | null }[]) {
+          if (!m.has(r.herb_id)) m.set(r.herb_id, `${HERB_IMAGES_BASE_URL}/${r.thumbnail_key ?? r.image_key}`);
+        }
+        setThumbs(m);
+      });
   }, []);
 
   // Keep the rest of the app (tooltips, My Stock) in sync
@@ -862,6 +876,7 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
                       onChange={(e) => upsertBase(herb.id, { in_stock: e.target.checked })}
                       className="mt-1 h-4 w-4 rounded border-gray-300 text-green-600 focus:ring-green-500 cursor-pointer shrink-0"
                     />
+                    <HerbThumb url={thumbs.get(herb.id)} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -886,11 +901,11 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
                       <button
                         key={i.id}
                         onClick={() => setEditing({ kind: 'item', id: i.id })}
-                        className={`w-full text-left flex items-baseline gap-2 text-xs rounded px-1.5 py-0.5 hover:bg-white ${isItemInStock(i) ? 'text-gray-800' : 'text-gray-400 line-through'}`}
+                        className={`w-full text-left flex items-center gap-2 text-xs rounded px-1.5 py-0.5 hover:bg-white ${isItemInStock(i) ? 'text-gray-800' : 'text-gray-400 line-through opacity-60'}`}
                         title="Click to edit"
                       >
                         <span className="tabular-nums font-medium w-14 shrink-0 text-right">{itemAmount(i) || '?'}</span>
-                        <span className="shrink-0">{itemLabel(i).toLowerCase()}</span>
+                        <span className="shrink-0 inline-flex items-center gap-1"><PrepIcon preparation={i.preparation} />{itemLabel(i).toLowerCase()}</span>
                         <span className="text-gray-400 truncate">{i.location_id !== null ? paths.get(i.location_id) : ''}</span>
                       </button>
                     ))}
@@ -987,7 +1002,7 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
                             {herb?.common_name ?? `herb #${i.herb_id}`}
                           </button>
                         </span>
-                        <span className="text-gray-600 truncate col-start-2 sm:col-start-auto">{itemLabel(i).toLowerCase()}</span>
+                        <span className="text-gray-600 truncate col-start-2 sm:col-start-auto inline-flex items-center gap-1.5 self-center"><PrepIcon preparation={i.preparation} />{itemLabel(i).toLowerCase()}</span>
                         <span className="text-gray-400 truncate text-xs col-start-2 sm:col-start-auto">
                           {group !== 'location' && i.location_id !== null ? paths.get(i.location_id) : group === 'location' ? '' : 'no location'}
                           {i.notes && <span className="italic"> {i.notes}</span>}

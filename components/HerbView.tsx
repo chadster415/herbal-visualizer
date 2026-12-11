@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
+import { useState, useEffect, useRef, useCallback, Fragment, type ReactNode } from 'react';
 import { PairingsView } from './PairingsView';
 import { LinkIcon, CameraIcon, ChevronDownIcon } from '@heroicons/react/24/outline';
 import { supabase } from '@/lib/supabase';
@@ -170,6 +170,7 @@ interface HerbViewProps {
   onActionClick?: (actionId: number) => void;
   onActionNameClick?: (name: string) => void;
   onDisorderClick?: (disorderId: number, systemId: number) => void;
+  onSystemClick?: (systemId: number) => void;
   onRecipeClick?: (recipeId: number, bodySystemId: number) => void;
   selectedSupplementId?: number | null;
   onSupplementClick?: (supplementId: number) => void;
@@ -224,6 +225,12 @@ function importanceBadgeColor(importance: string | null) {
     case 'Moderate':     return 'bg-yellow-100 text-yellow-700 border-yellow-300';
     default:             return 'bg-gray-100 text-gray-600 border-gray-200';
   }
+}
+
+/** "Respiratory - Lower" -> "lower respiratory", "Nervous" -> "nervous" */
+function formatSystemName(name: string): string {
+  const m = name.match(/^(.+?) - (.+)$/);
+  return (m ? `${m[2]} ${m[1]}` : name).toLowerCase();
 }
 
 function getStrengthColor(strength: StrengthLevel | null) {
@@ -386,6 +393,7 @@ interface HerbDetailPanelProps {
   onActionClick?: (actionId: number) => void;
   onActionNameClick?: (name: string) => void;
   onDisorderClick?: (disorderId: number, systemId: number) => void;
+  onSystemClick?: (systemId: number) => void;
   onNavigateToHerb?: (herbId: number) => void;
   onMonographLinkAdded?: (newLink: { id: number; url: string; label: string | null; sort_order: number }) => void;
   onRecipeClick?: (recipeId: number, bodySystemId: number) => void;
@@ -411,6 +419,7 @@ function HerbDetailPanel({
   onActionClick,
   onActionNameClick,
   onDisorderClick,
+  onSystemClick,
   onNavigateToHerb,
   onMonographLinkAdded,
   onRecipeClick,
@@ -984,8 +993,7 @@ function HerbDetailPanel({
         {[
           ...(isLoggedIn ? [{ key: 'notes' as const, label: 'My Notes', pink: false }] : []),
           ...(isLoggedIn ? [{ key: 'tags' as const, label: 'My Tags', pink: false }] : []),
-          { key: 'primaryActions' as const, label: 'Primary Actions', pink: false },
-          ...(herb.herb_secondary_actions.length > 0 ? [{ key: 'secondaryActions' as const, label: 'Secondary Actions', pink: false }] : []),
+          { key: 'primaryActions' as const, label: 'Actions', pink: false },
           ...(mentalPictureData ? [{ key: 'mentalPicture' as const, label: 'Symptom Picture', pink: false }] : []),
           ...((herb.herb_source_notes?.length ?? 0) > 0 ? [{ key: 'sourceNotes' as const, label: 'Clinical References', pink: false }] : []),
           ...((classNoteSnippets.length > 0 || !!herb.class_notes_synopsis) ? [{ key: 'classNotes' as const, label: 'Class Notes', pink: false }] : []),
@@ -1150,82 +1158,126 @@ function HerbDetailPanel({
         </div>
       )}
 
-      {/* Primary Actions & Body Systems */}
+      {/* Actions & Body Systems (primary actions as sentences, secondary actions as a final "Also" line) */}
       <div className="mb-6" ref={(el) => { sectionRefs.current.primaryActions = el; }}>
-        <SectionHeader title="Primary Actions & Body Systems" open={sectionsOpen.primaryActions} onToggle={() => toggleSection('primaryActions')} />
+        <SectionHeader title="Actions & Body Systems" open={sectionsOpen.primaryActions} onToggle={() => toggleSection('primaryActions')} />
         {sectionsOpen.primaryActions && (
-          herb.herb_primary_actions.length > 0
+          herb.herb_primary_actions.length > 0 || herb.herb_secondary_actions.length > 0
             ? (() => {
-                const bySystem = new Map<string, typeof herb.herb_primary_actions>();
-                herb.herb_primary_actions.forEach((action) => {
-                  const sysName = action.body_systems?.name ?? 'General';
-                  if (!bySystem.has(sysName)) bySystem.set(sysName, []);
-                  bySystem.get(sysName)!.push(action);
+                // One line per action: "[Action] for the [systems]", notes indented underneath
+                const byAction = new Map<number, typeof herb.herb_primary_actions>();
+                herb.herb_primary_actions.forEach((a) => {
+                  const list = byAction.get(a.primary_actions.id) ?? [];
+                  list.push(a);
+                  byAction.set(a.primary_actions.id, list);
                 });
-                const sortedSystems = [...bySystem.entries()].sort(([a], [b]) => {
-                  if (a === 'General') return 1;
-                  if (b === 'General') return -1;
-                  return a.localeCompare(b);
-                });
+                const rows = [...byAction.values()].sort((a, b) => a[0].primary_actions.name.localeCompare(b[0].primary_actions.name));
+                const secondary = [...new Set(herb.herb_secondary_actions.map((i) => i.secondary_actions.name))].sort((a, b) => a.localeCompare(b));
                 return (
-                  <div className="space-y-6 pl-4 border-l-2 border-green-100">
-                    {sortedSystems.map(([sysName, actions]) => (
-                      <div key={sysName}>
-                        <h4 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2 border-b border-gray-100 pb-1">
-                          {sysName}
-                        </h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {[...actions].sort((a, b) => a.primary_actions.name.localeCompare(b.primary_actions.name)).map((action, idx) => (
+                  <ul className="pl-4 border-l-2 border-green-100 space-y-3">
+                    {rows.map((entries) => {
+                      const action = entries[0].primary_actions;
+                      const strengths = [...new Set(entries.map((e) => e.relative_strength).filter(Boolean))] as StrengthLevel[];
+                      const mixedStrength = strengths.length > 1;
+                      const hasAll = entries.some((e) => e.body_systems?.name === 'All');
+                      const hasGeneral = entries.some((e) => !e.body_systems);
+                      // Body systems that don't read as "the ___ system"
+                      const STANDALONE: Record<string, string> = { Aging: 'elders', Skin: 'the skin' };
+                      const specific = [...new Map(
+                        entries.filter((e) => e.body_systems && e.body_systems.name !== 'All' && !STANDALONE[e.body_systems.name])
+                          .map((e) => [e.body_systems!.name, e]),
+                      ).values()].sort((a, b) => a.body_systems!.name.localeCompare(b.body_systems!.name));
+                      const standalone = [...new Map(
+                        entries.filter((e) => e.body_systems && STANDALONE[e.body_systems.name]).map((e) => [e.body_systems!.name, e]),
+                      ).values()];
+
+                      // System names link to that body system's page
+                      const sysLink = (e: (typeof entries)[number], text: string) => {
+                        const strength = mixedStrength && e.relative_strength ? ` (${e.relative_strength.replace('_', ' ')})` : '';
+                        const sys = e.body_systems!;
+                        return (
+                          <span key={sys.id}>
+                            {onSystemClick ? (
+                              <button
+                                onClick={() => onSystemClick(sys.id)}
+                                className="text-gray-700 underline decoration-dotted decoration-gray-400 underline-offset-2 hover:text-green-700 hover:decoration-solid hover:decoration-green-600"
+                              >{text}</button>
+                            ) : text}
+                            {strength}
+                          </span>
+                        );
+                      };
+                      const joinNodes = (nodes: ReactNode[], last = 'and'): ReactNode[] =>
+                        nodes.flatMap((n, i) => i === 0 ? [n]
+                          : [i === nodes.length - 1 ? (nodes.length > 2 ? `, ${last} ` : ` ${last} `) : ', ', n]);
+
+                      const parts: ReactNode[] = [];
+                      if (hasAll) parts.push('all body systems');
+                      if (specific.length > 0) {
+                        parts.push(
+                          <span key="specific">
+                            the {joinNodes(specific.map((e) => sysLink(e, formatSystemName(e.body_systems!.name))))} system{specific.length === 1 ? '' : 's'}
+                          </span>,
+                        );
+                      }
+                      for (const e of standalone) parts.push(sysLink(e, STANDALONE[e.body_systems!.name]));
+                      const phrase: ReactNode = parts.length === 0 ? null : (
+                        <>for {joinNodes(parts)}{hasGeneral ? ', and in general' : ''}</>
+                      );
+
+                      // Notes: show once when identical; label by system when they differ
+                      const notes = entries.filter((e) => e.body_system_note?.trim());
+                      const distinctNotes = [...new Set(notes.map((e) => e.body_system_note!.trim()))];
+                      const noteLines = distinctNotes.length <= 1
+                        ? distinctNotes.map((text) => ({ label: '', text }))
+                        : notes.map((e) => ({ label: e.body_systems ? formatSystemName(e.body_systems.name) : 'general', text: e.body_system_note!.trim() }));
+
+                      return (
+                        <li key={action.id} className="text-sm leading-snug">
+                          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                             <button
-                              key={idx}
-                              onClick={() => onActionClick?.(action.primary_actions.id)}
-                              className="w-full bg-gray-50 border border-gray-200 rounded-lg py-1.5 px-4 hover:border-green-400 hover:shadow-sm hover:scale-[1.02] transition-all cursor-pointer text-left"
+                              onClick={() => onActionClick?.(action.id)}
+                              className="font-semibold text-green-700 hover:text-green-900 hover:underline underline-offset-2"
                             >
-                              <div className="flex items-start justify-between">
-                                <h5 className="text-base font-semibold text-green-700">{action.primary_actions.name}</h5>
-                                {action.relative_strength && (
-                                  <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStrengthColor(action.relative_strength)}`}>
-                                    {action.relative_strength.replace('_', ' ')}
-                                  </span>
-                                )}
-                              </div>
-                              {action.body_system_note && (
-                                <p className="text-sm text-gray-700 mt-1">{action.body_system_note}</p>
-                              )}
-                              {action.sources && (
-                                <PPBadge className="mt-1" />
-                              )}
+                              {action.name}
                             </button>
+                            {phrase && <span className="text-gray-600">{phrase}</span>}
+                            {!mixedStrength && strengths[0] && (
+                              <span className={`px-1.5 py-px rounded-full text-[11px] font-medium self-center ${getStrengthColor(strengths[0])}`}>
+                                {strengths[0].replace('_', ' ')}
+                              </span>
+                            )}
+                            {entries.some((e) => e.sources) && <PPBadge className="self-center" />}
+                          </div>
+                          {noteLines.map((n, i) => (
+                            <p key={i} className="text-xs text-gray-500 mt-0.5 pl-4">
+                              {n.label && <span className="font-medium text-gray-600">{n.label}: </span>}
+                              {n.text}
+                            </p>
                           ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                        </li>
+                      );
+                    })}
+                    {secondary.length > 0 && (
+                      <li className={`text-sm leading-snug ${rows.length > 0 ? 'pt-2 border-t border-gray-100' : ''}`}>
+                        <span className="text-gray-500 mr-1.5">{rows.length > 0 ? 'Also:' : 'Secondary actions:'}</span>
+                        {secondary.map((name, i) => (
+                          <Fragment key={name}>
+                            {i > 0 && <span className="text-gray-400">, </span>}
+                            <button
+                              onClick={() => onActionNameClick?.(name)}
+                              className="text-teal-700 hover:text-teal-900 hover:underline underline-offset-2"
+                            >{name}</button>
+                          </Fragment>
+                        ))}
+                      </li>
+                    )}
+                  </ul>
                 );
               })()
-            : <p className="text-gray-500 italic">No primary actions recorded for this herb.</p>
+            : <p className="text-gray-500 italic">No actions recorded for this herb.</p>
         )}
       </div>
-
-      {/* Secondary Actions */}
-      {herb.herb_secondary_actions.length > 0 && (
-        <div className="mb-6" ref={(el) => { sectionRefs.current.secondaryActions = el; }}>
-          <SectionHeader title="Secondary Actions" open={sectionsOpen.secondaryActions} onToggle={() => toggleSection('secondaryActions')} />
-          {sectionsOpen.secondaryActions && (
-            <div className="pl-4 border-l-2 border-teal-100 flex flex-wrap gap-2">
-              {[...new Map(herb.herb_secondary_actions.map(i => [i.secondary_actions.name, i])).values()].sort((a, b) => a.secondary_actions.name.localeCompare(b.secondary_actions.name)).map((item, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => onActionNameClick?.(item.secondary_actions.name)}
-                  className="px-3 py-1.5 bg-teal-50 text-teal-800 border border-teal-200 rounded-full text-sm hover:bg-teal-100 hover:border-teal-400 transition-colors cursor-pointer"
-                >
-                  {item.secondary_actions.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Mental Picture */}
       {mentalPictureData && (
@@ -1672,7 +1724,7 @@ function HerbDetailPanel({
         <div ref={(el) => { sectionRefs.current.disorders = el; }}>
           <SectionHeader title="Used for Disorders" open={sectionsOpen.disorders} onToggle={() => toggleSection('disorders')} />
           {sectionsOpen.disorders && (
-            <div className="space-y-4">
+            <ul className="pl-4 border-l-2 border-blue-100 space-y-3">
               {(() => {
                 const disorderMap = new Map<number, {
                   disorder: Disorder & { body_systems: BodySystem };
@@ -1697,49 +1749,77 @@ function HerbDetailPanel({
                     entry.specificRemedy = item.description;
                   }
                 });
-                return Array.from(disorderMap.values()).sort((a, b) => a.disorder.name.localeCompare(b.disorder.name)).map((item) => (
-                  <div key={item.disorder.id} className="border border-gray-200 rounded-lg py-1.5 px-4 bg-gray-50">
-                    <button
-                      onClick={() => onDisorderClick?.(item.disorder.id, item.disorder.body_systems.id)}
-                      className="text-left w-full group"
-                    >
-                      <div className="flex items-center gap-2 font-semibold text-base text-blue-700 group-hover:text-blue-900 group-hover:underline transition-colors">
-                        {item.disorder.name}
-                        {item.ppRemedy && (
-                          <PPBadge />
+                // Disorders in the same body system that only share an identical P&P note collapse into one line
+                const sorted = Array.from(disorderMap.values()).sort((a, b) => a.disorder.name.localeCompare(b.disorder.name));
+                const groups = new Map<string, typeof sorted>();
+                for (const item of sorted) {
+                  const key = !item.specificRemedy && item.actions.length === 0 && item.ppRemedy
+                    ? `pp:${item.disorder.body_systems.id}:${item.ppRemedy.trim()}`
+                    : `d:${item.disorder.id}`;
+                  const list = groups.get(key) ?? [];
+                  list.push(item);
+                  groups.set(key, list);
+                }
+                return [...groups.entries()].map(([key, items]) => {
+                  const first = items[0];
+                  const sys = first.disorder.body_systems;
+                  const actions = [...new Map(first.actions.map((a) => [a.id, a])).values()].sort((a, b) => a.name.localeCompare(b.name));
+                  return (
+                    <li key={key} className="text-sm leading-snug">
+                      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                        <span>
+                          {items.map((item, i) => (
+                            <Fragment key={item.disorder.id}>
+                              {i > 0 && <span className="text-gray-400">, </span>}
+                              <button
+                                onClick={() => onDisorderClick?.(item.disorder.id, sys.id)}
+                                className="font-semibold text-blue-700 hover:text-blue-900 hover:underline underline-offset-2"
+                              >{item.disorder.name}</button>
+                            </Fragment>
+                          ))}
+                        </span>
+                        <span className="text-gray-600">
+                          for the{' '}
+                          {onSystemClick ? (
+                            <button
+                              onClick={() => onSystemClick(sys.id)}
+                              className="text-gray-700 underline decoration-dotted decoration-gray-400 underline-offset-2 hover:text-green-700 hover:decoration-solid hover:decoration-green-600"
+                            >{formatSystemName(sys.name)}</button>
+                          ) : formatSystemName(sys.name)}{' '}
+                          system
+                        </span>
+                        {actions.length > 0 && (
+                          <span className="text-gray-500">
+                            as{' '}
+                            {actions.map((a, i) => (
+                              <Fragment key={a.id}>
+                                {i > 0 && (i === actions.length - 1 ? (actions.length > 2 ? ', and ' : ' and ') : ', ')}
+                                <button
+                                  onClick={() => onActionClick?.(a.id)}
+                                  className="text-green-700 hover:text-green-900 hover:underline underline-offset-2"
+                                >{a.name.toLowerCase()}</button>
+                              </Fragment>
+                            ))}
+                          </span>
                         )}
                       </div>
-                      <div className="text-sm text-gray-600">{item.disorder.body_systems.name}</div>
-                    </button>
-                    {item.specificRemedy && (
-                      <div className="mt-1 mb-2 p-2 bg-green-50 border border-green-200 rounded">
-                        <span className="text-xs font-semibold text-green-800">SPECIFIC REMEDY</span>
-                        <p className="text-sm text-gray-700 mt-1">{item.specificRemedy}</p>
-                      </div>
-                    )}
-                    {item.ppRemedy && (
-                      <div className="mt-1 mb-2 p-2 bg-amber-50 border border-amber-200 rounded">
-                        <PPBadge />
-                        <p className="text-sm text-gray-700 mt-1">{item.ppRemedy}</p>
-                      </div>
-                    )}
-                    {item.actions.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 mt-1">
-                          {item.actions.map((action, idx) => (
-                            <button
-                              key={idx}
-                              onClick={() => onActionClick?.(action.id)}
-                              className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded hover:bg-blue-200 transition-all"
-                            >
-                              {action.name}
-                            </button>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                ));
+                      {first.specificRemedy && (
+                        <p className="text-xs text-gray-500 mt-0.5 pl-4">
+                          <span className="font-semibold text-green-700">Specific remedy: </span>
+                          {first.specificRemedy}
+                        </p>
+                      )}
+                      {first.ppRemedy && (
+                        <p className="text-xs text-gray-500 mt-0.5 pl-4 flex items-baseline gap-1.5">
+                          <PPBadge className="shrink-0 self-center" />
+                          <span>{first.ppRemedy}</span>
+                        </p>
+                      )}
+                    </li>
+                  );
+                });
               })()}
-            </div>
+            </ul>
           )}
         </div>
       )}
@@ -2292,7 +2372,7 @@ function HerbDetailPanel({
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onActionClick, onActionNameClick, onDisorderClick, onRecipeClick, selectedSupplementId, onSupplementClick, selectedEssenceId, onEssenceClick, onSoulConditionClick, pairingsMode, onShowPairings, onFocusChange, pairingsInitialFocusId, isLoggedIn, userInventory, onHerbsLoaded, onMentalPictureSearch, onFlowchartNodeClick }: HerbViewProps) {
+export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onActionClick, onActionNameClick, onDisorderClick, onSystemClick, onRecipeClick, selectedSupplementId, onSupplementClick, selectedEssenceId, onEssenceClick, onSoulConditionClick, pairingsMode, onShowPairings, onFocusChange, pairingsInitialFocusId, isLoggedIn, userInventory, onHerbsLoaded, onMentalPictureSearch, onFlowchartNodeClick }: HerbViewProps) {
   const [herbs, setHerbs] = useState<HerbData[]>([]);
   const [allProfiles, setAllProfiles] = useState<ConstituentProfile[]>([]);
   const [selectedHerb, setSelectedHerb] = useState<HerbData | null>(null);
@@ -3213,6 +3293,7 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
               isLoggedIn={isLoggedIn}
               userInventory={userInventory}
               onActionClick={onActionClick}
+              onSystemClick={onSystemClick}
               onActionNameClick={onActionNameClick}
               onDisorderClick={onDisorderClick}
               onRecipeClick={onRecipeClick}

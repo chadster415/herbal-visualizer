@@ -294,7 +294,7 @@ export function ActionView({ onHerbClick, onRecipeClick, selectedActionId, onAct
                       <h3 className="text-xl font-semibold text-gray-800 mb-3">
                         {systemName}
                       </h3>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                         {herbs
                           .sort((a, b) => a.herb.common_name.localeCompare(b.herb.common_name))
                           .map((item, idx) => (
@@ -304,7 +304,7 @@ export function ActionView({ onHerbClick, onRecipeClick, selectedActionId, onAct
                             className={`border rounded-lg py-1.5 px-3 hover:shadow-md hover:scale-105 transition-all cursor-pointer text-left ${getTemperatureCard(item.herb)}`}
                           >
                             <div className="flex items-center justify-between gap-1 mb-1">
-                              <span className="font-medium">{item.herb.common_name}{item.herb.plant_part ? ` (${item.herb.plant_part})` : ''}</span>
+                              <span className="font-medium truncate min-w-0" title={`${item.herb.common_name}${item.herb.plant_part ? ` (${item.herb.plant_part})` : ''}`}>{item.herb.common_name}{item.herb.plant_part ? ` (${item.herb.plant_part})` : ''}</span>
                               <div className="flex items-center gap-1 shrink-0">
                                 <EnergeticEmojis temperature={item.herb.temperature} moisture={item.herb.moisture} tone={item.herb.tone} temperatureInferred={item.herb.temperature_inferred} moistureInferred={item.herb.moisture_inferred} toneInferred={item.herb.tone_inferred} className="text-sm leading-none" inStock={userInventory?.get(item.herb.id)?.in_stock} inventoryNotes={userInventory?.get(item.herb.id)?.notes} />
                                 {selectedAction.name === 'Tonic' && agingHerbIds.has(item.herb.id) && (
@@ -313,7 +313,7 @@ export function ActionView({ onHerbClick, onRecipeClick, selectedActionId, onAct
                               </div>
                             </div>
                             <div className="flex items-center justify-between gap-1">
-                              <span className="text-sm italic text-gray-600">{item.herb.latin_name}</span>
+                              <span className="text-sm italic text-gray-600 truncate min-w-0" title={item.herb.latin_name}>{item.herb.latin_name}</span>
                               <div className="flex items-center gap-1 shrink-0">
                                 {item.source_id === 1 && (
                                   <PPBadge />
@@ -343,7 +343,7 @@ export function ActionView({ onHerbClick, onRecipeClick, selectedActionId, onAct
             {(selectedAction.recipe_primary_actions?.length ?? 0) > 0 && (
               <div ref={recipesRef} className="mt-8 pt-6 border-t border-gray-100">
                 <h3 className="text-lg font-semibold text-gray-700 mb-3">Recipes</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                   {selectedAction.recipe_primary_actions.map(({ recipes: recipe }) => {
                     const bodySystemId = recipe.recipe_body_systems?.[0]?.body_system_id;
                     return (
