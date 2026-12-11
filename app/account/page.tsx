@@ -23,7 +23,7 @@ import {
   type NoteConflictStrategy,
 } from '@/lib/userDataTransfer';
 
-interface Counts { tags: number; assignments: number; notes: number; inventory: number }
+interface Counts { tags: number; assignments: number; notes: number; inventory: number; items: number }
 
 const card = 'bg-white rounded-lg shadow-lg p-6';
 const primaryBtn = 'px-4 py-2 rounded-lg font-medium bg-green-600 text-white hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-2';
@@ -64,13 +64,14 @@ export default function AccountPage() {
   }, []);
 
   async function loadCounts() {
-    const [t, a, n, i] = await Promise.all([
+    const [t, a, n, i, it] = await Promise.all([
       supabase.from('user_tags').select('id', { count: 'exact', head: true }),
       supabase.from('user_herb_tag_assignments').select('id', { count: 'exact', head: true }),
       supabase.from('user_herb_notes').select('id', { count: 'exact', head: true }),
       supabase.from('user_inventory').select('id', { count: 'exact', head: true }),
+      supabase.from('user_inventory_items').select('id', { count: 'exact', head: true }),
     ]);
-    setCounts({ tags: t.count ?? 0, assignments: a.count ?? 0, notes: n.count ?? 0, inventory: i.count ?? 0 });
+    setCounts({ tags: t.count ?? 0, assignments: a.count ?? 0, notes: n.count ?? 0, inventory: i.count ?? 0, items: it.count ?? 0 });
   }
 
   useEffect(() => {
@@ -196,12 +197,13 @@ export default function AccountPage() {
               </p>
 
               {counts && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
                   {[
                     { label: 'Notes', value: counts.notes },
                     { label: 'Tags', value: counts.tags },
                     { label: 'Tagged herbs', value: counts.assignments },
-                    { label: 'Inventory items', value: counts.inventory },
+                    { label: 'Inventory herbs', value: counts.inventory },
+                    { label: 'Inventory items', value: counts.items },
                   ].map(({ label, value }) => (
                     <div key={label} className="rounded-lg border border-green-100 bg-green-50/50 px-4 py-3">
                       <div className="text-2xl font-semibold text-green-800 tabular-nums">{value}</div>
@@ -243,8 +245,14 @@ export default function AccountPage() {
                     </li>
                     {preview.inventoryCount > 0 && (
                       <li>
-                        {preview.inventoryCount} inventory items: {preview.newInventoryCount} new
+                        {preview.inventoryCount} inventory herbs: {preview.newInventoryCount} new
                         {preview.conflictingInventory.length > 0 && `, ${preview.conflictingInventory.length} differ from your current inventory`}
+                      </li>
+                    )}
+                    {preview.itemCount > 0 && (
+                      <li>
+                        {preview.itemCount} inventory items ({preview.newItemCount} for herbs with no items yet)
+                        {preview.usageCount > 0 && `, ${preview.usageCount} usage trackers`}
                       </li>
                     )}
                     {preview.unmatchedHerbs.length > 0 && (
@@ -264,7 +272,7 @@ export default function AccountPage() {
                       {([
                         ['keep', 'Keep mine'],
                         ['replace', 'Replace mine with the file\'s'],
-                        ['append', 'Keep both (add the file\'s notes below mine; in stock if either says so)'],
+                        ['append', 'Keep both (add the file\'s notes below mine and add its extra items; in stock if either says so)'],
                       ] as const).map(([value, label]) => (
                         <label key={value} className="flex items-center gap-2 text-sm text-gray-700 py-0.5 cursor-pointer">
                           <input type="radio" name="strategy" value={value} checked={strategy === value} onChange={() => setStrategy(value)} className="accent-green-600" />
@@ -297,11 +305,22 @@ export default function AccountPage() {
                       {result.notesKept > 0 && `, ${result.notesKept} kept as they were`}
                     </li>
                     <li>
-                      {result.inventoryAdded} inventory items added
+                      {result.inventoryAdded} inventory herbs added
                       {result.inventoryReplaced > 0 && `, ${result.inventoryReplaced} replaced`}
                       {result.inventoryMerged > 0 && `, ${result.inventoryMerged} combined`}
                       {result.inventoryKept > 0 && `, ${result.inventoryKept} kept as they were`}
                     </li>
+                    {(result.itemsAdded > 0 || result.itemHerbsReplaced > 0 || result.itemHerbsKept > 0 || result.locationsCreated > 0) && (
+                      <li>
+                        {result.itemsAdded} items added
+                        {result.itemHerbsReplaced > 0 && `, items replaced for ${result.itemHerbsReplaced} herbs`}
+                        {result.itemHerbsKept > 0 && `, ${result.itemHerbsKept} herbs kept as they were`}
+                        {result.locationsCreated > 0 && `, ${result.locationsCreated} locations created`}
+                      </li>
+                    )}
+                    {(result.usageAdded > 0 || result.usageReplaced > 0) && (
+                      <li>{result.usageAdded} usage trackers added{result.usageReplaced > 0 && `, ${result.usageReplaced} replaced`}</li>
+                    )}
                     {result.unmatchedHerbs.length > 0 && <li>{result.unmatchedHerbs.length} herbs skipped (not found)</li>}
                   </ul>
                 </div>
@@ -329,7 +348,7 @@ export default function AccountPage() {
               ) : (
                 <div className="rounded-lg border border-red-200 bg-red-50/60 p-4">
                   <p className="text-sm text-gray-700 mb-3">
-                    This will delete {counts ? `${counts.notes} notes, ${counts.tags} tags and ${counts.inventory} inventory items` : 'all your notes, tags and inventory'}.
+                    This will delete {counts ? `${counts.notes} notes, ${counts.tags} tags and ${counts.inventory} inventory herbs (${counts.items} items)` : 'all your notes, tags and inventory'}.
                     {' '}You may want to download a copy first.
                   </p>
                   <button onClick={handleExport} disabled={exporting} className={`${secondaryBtn} mb-4`}>

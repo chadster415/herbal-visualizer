@@ -51,11 +51,7 @@ import {
 
 type ViewMode = 'herb' | 'action' | 'system' | 'soul_condition' | 'pairings' | 'class_notes' | 'inventory';
 
-interface InventoryEntry {
-  in_stock: boolean;
-  notes: string;
-}
-type InventoryMap = Map<number, InventoryEntry>;
+import { loadInventoryMap, type InventoryMap } from '@/lib/inventory';
 
 interface NavEntry {
   viewMode: ViewMode;
@@ -149,17 +145,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!isLoggedIn) { setUserInventory(new Map()); return; }
-    supabase
-      .from('user_inventory')
-      .select('herb_id, in_stock, notes')
-      .then(({ data }) => {
-        if (!data) return;
-        const m: InventoryMap = new Map();
-        for (const row of data) {
-          m.set(row.herb_id, { in_stock: row.in_stock, notes: row.notes ?? '' });
-        }
-        setUserInventory(m);
-      });
+    loadInventoryMap().then(setUserInventory).catch(() => {});
   }, [isLoggedIn]);
 
   // On mount: restore view from URL search params
