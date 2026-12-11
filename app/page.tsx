@@ -19,7 +19,8 @@ import { FormulaBuilderModal } from '@/components/FormulaBuilderModal';
 import { DosingCalculatorModal } from '@/components/DosingCalculatorModal';
 import { DoubleExtractionCalculatorModal } from '@/components/DoubleExtractionCalculatorModal';
 import { MenstruumCalculatorModal } from '@/components/MenstruumCalculatorModal';
-import { IntakeFormModal } from '@/components/IntakeFormModal';
+import { MichaelMooreAssessmentModal } from '@/components/MichaelMooreAssessmentModal';
+import { IntakeModal } from '@/components/IntakeModal';
 import { BodyDiagramModal } from '@/components/BodyDiagramModal';
 import { HelpModal } from '@/components/HelpModal';
 import { FlowerEssenceQuizModal } from '@/components/FlowerEssenceQuizModal';
@@ -34,6 +35,7 @@ import {
   UserCircleIcon,
   BeakerIcon,
   ChevronDownIcon,
+  ClipboardDocumentCheckIcon,
   ClipboardDocumentListIcon,
   DocumentTextIcon,
   FireIcon,
@@ -67,6 +69,8 @@ interface NavEntry {
   selectedAilmentKeyword?: string | null;
   // Going back to this entry reopens the flowchart (its walk is kept in the modal).
   flowchartOpen?: boolean;
+  // Going back to this entry reopens the intake assessment (its answers are kept in the modal).
+  intakeOpen?: boolean;
 }
 
 export default function Home() {
@@ -121,7 +125,8 @@ export default function Home() {
     doubleExtractionOpen, setDoubleExtractionOpen,
     menstruumCalculatorOpen, setMenstruumCalculatorOpen,
     dosingInitialHerbs, setDosingInitialHerbs,
-    intakeFormOpen, setIntakeFormOpen,
+    mooreAssessmentOpen, setMooreAssessmentOpen,
+    intakeOpen, setIntakeOpen,
     bodyDiagramOpen, setBodyDiagramOpen,
     helpOpen, setHelpOpen,
     flowerEssenceQuizOpen, setFlowerEssenceQuizOpen,
@@ -135,6 +140,7 @@ export default function Home() {
   } = useModalState();
   const [pairingsInitialFocusId, setPairingsInitialFocusId] = useState<number | null>(null);
   const [flowchartTarget, setFlowchartTarget] = useState<FlowchartTarget | null>(null);
+  const [flowchartFromIntake, setFlowchartFromIntake] = useState(false);
   const [mentalPictureInitialQuery, setMentalPictureInitialQuery] = useState('');
   const [selectedAilmentKeyword, setSelectedAilmentKeyword] = useState<string | null>(null);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -195,8 +201,8 @@ export default function Home() {
       pairingsInitialFocusId, selectedAilmentKeyword, classQuizOpen, openQuizClass, energeticsQuizOpen, flowerEssenceQuizOpen,
       formulaBuilderOpen, dosingCalculatorOpen, doubleExtractionOpen, menstruumCalculatorOpen]);
 
-  const pushAndNavigate = (next: NavEntry, opts?: { reopenFlowchartOnBack?: boolean }) => {
-    setHistory((prev) => [...prev, { viewMode, selectedHerbId, selectedActionId, selectedSystemId, selectedDisorderId, selectedRecipeId, selectedSupplementId, selectedEssenceId, selectedSoulConditionCategory, pairingsInitialFocusId, selectedAilmentKeyword, flowchartOpen: opts?.reopenFlowchartOnBack }]);
+  const pushAndNavigate = (next: NavEntry, opts?: { reopenFlowchartOnBack?: boolean; reopenIntakeOnBack?: boolean }) => {
+    setHistory((prev) => [...prev, { viewMode, selectedHerbId, selectedActionId, selectedSystemId, selectedDisorderId, selectedRecipeId, selectedSupplementId, selectedEssenceId, selectedSoulConditionCategory, pairingsInitialFocusId, selectedAilmentKeyword, flowchartOpen: opts?.reopenFlowchartOnBack, intakeOpen: opts?.reopenIntakeOnBack }]);
     setViewMode(next.viewMode);
     setSelectedHerbId(next.selectedHerbId);
     setSelectedActionId(next.selectedActionId);
@@ -228,6 +234,7 @@ export default function Home() {
       setPairingsInitialFocusId(entry.pairingsInitialFocusId ?? null);
       setSelectedAilmentKeyword(entry.selectedAilmentKeyword ?? null);
       if (entry.flowchartOpen) setFlowchartOpen(true);
+      if (entry.intakeOpen) setIntakeOpen(true);
       return next;
     });
   };
@@ -239,6 +246,23 @@ export default function Home() {
       { reopenFlowchartOnBack: true },
     );
     setFlowchartOpen(false);
+  };
+
+  // Herb clicked inside the intake: show the herb, and let Back return to the intake.
+  const handleIntakeHerbClick = (herbId: number) => {
+    pushAndNavigate(
+      { viewMode: 'herb', selectedHerbId: herbId, selectedActionId, selectedSystemId: null, selectedDisorderId: null, selectedSupplementId: null },
+      { reopenIntakeOnBack: true },
+    );
+    setIntakeOpen(false);
+  };
+
+  // Intake summary -> open a flowchart at a branch. Closing the flowchart returns to the intake.
+  const handleIntakeOpenFlowchart = (slug: string, nodeKey: string) => {
+    setFlowchartTarget({ slug, nodeKey, nonce: Date.now() });
+    setFlowchartFromIntake(true);
+    setIntakeOpen(false);
+    setFlowchartOpen(true);
   };
 
   // "Appears in Flowcharts" on an herb page: open that flowchart at the pattern.
@@ -475,10 +499,18 @@ export default function Home() {
                     )}
                     {feat('intakeAssessment') && (
                       <button
-                        onClick={() => { setIntakeFormOpen(true); setOpenDropdown(null); }}
+                        onClick={() => { setIntakeOpen(true); setOpenDropdown(null); }}
                         className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all flex items-center gap-2"
                       >
-                        <ClipboardDocumentListIcon className="w-4 h-4 shrink-0" /> Intake Assessment
+                        <ClipboardDocumentCheckIcon className="w-4 h-4 shrink-0" /> Intake Assessment
+                      </button>
+                    )}
+                    {feat('mooreAssessment') && (
+                      <button
+                        onClick={() => { setMooreAssessmentOpen(true); setOpenDropdown(null); }}
+                        className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all flex items-center gap-2"
+                      >
+                        <ClipboardDocumentListIcon className="w-4 h-4 shrink-0" /> Michael Moore Assessment
                       </button>
                     )}
                     {feat('flowerEssenceQuiz') && (
@@ -601,10 +633,18 @@ export default function Home() {
                   )}
                   {feat('intakeAssessment') && (
                     <button
-                      onClick={() => { setIntakeFormOpen(true); setOpenDropdown(null); }}
+                      onClick={() => { setIntakeOpen(true); setOpenDropdown(null); }}
                       className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all whitespace-nowrap flex items-center gap-2"
                     >
-                      <ClipboardDocumentListIcon className="w-5 h-5 shrink-0" /> Intake Assessment
+                      <ClipboardDocumentCheckIcon className="w-5 h-5 shrink-0" /> Intake Assessment
+                    </button>
+                  )}
+                  {feat('mooreAssessment') && (
+                    <button
+                      onClick={() => { setMooreAssessmentOpen(true); setOpenDropdown(null); }}
+                      className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all whitespace-nowrap flex items-center gap-2"
+                    >
+                      <ClipboardDocumentListIcon className="w-5 h-5 shrink-0" /> Michael Moore Assessment
                     </button>
                   )}
                   {feat('flowerEssenceQuiz') && (
@@ -850,11 +890,11 @@ export default function Home() {
           initialHerbs={dosingInitialHerbs}
         />
       )}
-      {(energeticsQuizOpen || intakeFormOpen || flowerEssenceQuizOpen || classQuizOpen || mentalPictureOpen) && (
-        <div className="fixed inset-0 z-[39]" onClick={() => { setEnergeticsQuizOpen(false); setIntakeFormOpen(false); setFlowerEssenceQuizOpen(false); setClassQuizOpen(false); setOpenQuizClass(null); setMentalPictureOpen(false); }} aria-hidden="true" />
+      {(energeticsQuizOpen || mooreAssessmentOpen || flowerEssenceQuizOpen || classQuizOpen || mentalPictureOpen) && (
+        <div className="fixed inset-0 z-[39]" onClick={() => { setEnergeticsQuizOpen(false); setMooreAssessmentOpen(false); setFlowerEssenceQuizOpen(false); setClassQuizOpen(false); setOpenQuizClass(null); setMentalPictureOpen(false); }} aria-hidden="true" />
       )}
       <EnergeticsQuizModal isOpen={energeticsQuizOpen} onClose={() => setEnergeticsQuizOpen(false)} onHerbSelect={(herbName) => { handleQuizHerbSelect(herbName); if (typeof window !== 'undefined' && window.innerWidth < 640) setEnergeticsQuizOpen(false); }} />
-      <IntakeFormModal isOpen={intakeFormOpen} onClose={() => setIntakeFormOpen(false)} onHerbSelect={(herbId) => { handleHerbClick(herbId); if (typeof window !== 'undefined' && window.innerWidth < 640) setIntakeFormOpen(false); }} />
+      <MichaelMooreAssessmentModal isOpen={mooreAssessmentOpen} onClose={() => setMooreAssessmentOpen(false)} onHerbSelect={(herbId) => { handleHerbClick(herbId); if (typeof window !== 'undefined' && window.innerWidth < 640) setMooreAssessmentOpen(false); }} />
       <FlowerEssenceQuizModal isOpen={flowerEssenceQuizOpen} onClose={() => setFlowerEssenceQuizOpen(false)} onEssenceSelect={handleQuizEssenceSelect} />
       <ClassQuizModal isOpen={classQuizOpen} onClose={() => { setClassQuizOpen(false); setOpenQuizClass(null); }} initialClass={openQuizClass} onClassSelect={setOpenQuizClass} />
       {feat('doubleExtraction') && (
@@ -905,9 +945,21 @@ export default function Home() {
       {feat('herbFlowcharts') && (
         <FlowchartModal
           isOpen={flowchartOpen}
-          onClose={() => setFlowchartOpen(false)}
+          onClose={() => {
+            setFlowchartOpen(false);
+            if (flowchartFromIntake) { setFlowchartFromIntake(false); setIntakeOpen(true); }
+          }}
           onHerbSelect={handleFlowchartHerbClick}
           target={flowchartTarget}
+        />
+      )}
+      {feat('intakeAssessment') && (
+        <IntakeModal
+          isOpen={intakeOpen}
+          onClose={() => setIntakeOpen(false)}
+          isLoggedIn={isLoggedIn}
+          onHerbSelect={handleIntakeHerbClick}
+          onOpenFlowchart={handleIntakeOpenFlowchart}
         />
       )}
     </div>

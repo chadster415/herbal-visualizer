@@ -25,7 +25,9 @@ export const featureConfig = {
 
   // Assessments
   energeticsQuiz: { label: 'Energetics Quiz', visibility: 'public' },
-  intakeAssessment: { label: 'Intake Assessment', visibility: 'public' },
+  mooreAssessment: { label: 'Michael Moore Assessment', visibility: 'public' },
+  // Practitioner intake script built from the flowcharts; saved intakes hold client data
+  intakeAssessment: { label: 'Intake Assessment', visibility: 'private' },
   flowerEssenceQuiz: { label: 'Flower Essence Assessment', visibility: 'public' },
   herbFlowcharts: { label: 'Herb Selection Flowcharts', visibility: 'public' },
 

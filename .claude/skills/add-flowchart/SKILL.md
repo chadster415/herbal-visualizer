@@ -64,5 +64,14 @@ Reference herbs in the migration with `herbal.flowchart_herb_id('Latin name', 'p
 - Set `root_node_key` and `section_labels` (display names for node sections, in order).
 - Insert nodes, edges (LEFT JOIN on node keys so a typo hits a NOT NULL error), node herbs, callouts, sections, and herb terms.
 - End with `PERFORM herbal.validate_flowchart(v_slug);`. It checks that every node is reachable from the root, that callout sections exist, and that table `node_keys` exist.
+- After validating, re-sync the intake assessment (migrations 501-502) so its Part 5 follow-ups pick up the new or changed questions: `PERFORM herbal.sync_intake_followups();`. Removed branches go inactive, not deleted, so saved intake answers survive.
+- **A brand-new chart** (new slug) also needs a Part 4 body systems line, or the intake can never open its follow-ups. Add it after the sync, then validate:
+  ```sql
+  PERFORM herbal.intake_add_question('systems', 'sys:<short_name>',
+    'Any <plain-language list of this chart''s complaints>?', 'yes_no', NULL,
+    <next sort_order>, v_slug, true);
+  PERFORM herbal.validate_intake();
+  ```
+  `validate_intake()` raises if any intake link points at a branch that no longer exists. If you renamed or removed a node key, fix the matching `intake_link_edge` rows (502 is the reference) in the same migration.
 - Text fields support `**bold**`, `*italic*`, and `- ` bullet lines. Never use em-dashes.
 - Link to another flowchart with `[[slug#node_key|Label]]` (or `[[slug|Label]]` for its start). It renders as a button that opens that chart at that node, with a "Back to ..." button in the header. Use it whenever a chart says "see the X flowchart", and add a link back from the other chart too. Check that the target `node_key` exists. Links work in node bodies, callouts, the intro and how-to-use text, and reference table cells (not in bold or italic spans). Migration 498 is the example.

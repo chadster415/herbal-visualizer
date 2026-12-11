@@ -123,6 +123,12 @@ const features: Feature[] = [
     icon: <ClipboardDocumentListIcon className="w-5 h-5 text-green-700" />,
     title: 'Intake Assessment',
     description:
+      'A practitioner script for the visit, built from the herb selection flowcharts. Screen for red flags, medications and pregnancy, rate the constitution once, then mark the body systems involved to open only their follow-up questions. The summary lists referrals, herbs to avoid, and the flowchart branches the answers point to. Log in to save intakes per client.',
+  },
+  {
+    icon: <ClipboardDocumentListIcon className="w-5 h-5 text-green-700" />,
+    title: 'Michael Moore Assessment',
+    description:
       "A physiomedicalist-style intake form based on deficiency and excess patterns. Answer questions about a patient's presentation and the tool suggests herbs whose energetics match the indicated pattern.",
   },
   {

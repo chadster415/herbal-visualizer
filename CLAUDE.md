@@ -166,7 +166,8 @@ herbal-visualizer/
 │   ├── HerbFilterPanel.tsx       # Filter/search sidebar for herbs
 │   ├── EnergeticEmojis.tsx       # Energetics icon display (temperature/moisture/tone)
 │   ├── TextPageLinks.tsx         # Converts monograph URLs to clickable links in text
-│   ├── IntakeFormModal.tsx       # Physiomedicalist intake form → deficiency/excess herb suggestions
+│   ├── MichaelMooreAssessmentModal.tsx # Michael Moore physiomedicalist form → deficiency/excess herb suggestions
+│   ├── IntakeModal.tsx           # Practitioner intake script from the flowcharts (lib/intake.ts, migrations 501-502)
 │   ├── FormulaBuilderModal.tsx   # Drag-and-drop formula builder
 │   ├── FormulaMethodModal.tsx    # Formula extraction method calculator
 │   ├── FlashcardModal.tsx        # Herb/action flashcard quiz
@@ -186,7 +187,7 @@ herbal-visualizer/
 └── public/                       # Static assets (dui yao pair images: dui_yao/*.jpg)
 ```
 
-**Navigation model**: `app/page.tsx` is a single-page shell with a `ViewMode` state (`'herb' | 'action' | 'system'`) and a back-stack. It renders `SystemView`, `DisorderView`, `HerbView`, or `ActionView` based on current state. Modals (`IntakeFormModal`, `FormulaBuilderModal`, etc.) are layered on top.
+**Navigation model**: `app/page.tsx` is a single-page shell with a `ViewMode` state (`'herb' | 'action' | 'system'`) and a back-stack. It renders `SystemView`, `DisorderView`, `HerbView`, or `ActionView` based on current state. Modals (`IntakeModal`, `FormulaBuilderModal`, etc.) are layered on top.
 
 **Auth**: Cloudflare Turnstile (bot-check only, no user accounts). `middleware.ts` checks for a cookie set by `/api/verify-turnstile` — unauthenticated requests redirect to `/gateway`.
 
@@ -212,7 +213,7 @@ herbal-visualizer/
     END IF;
   END $$;
   ```
-- **Per-user tables (`user_*`) are the exception to the template above** - never add `anon_read USING (true)`. Use four owner-only policies (select/insert/update/delete with `auth.uid() = user_id`), and grant to `authenticated`, not `anon`. Reference: `480_user_herb_notes.sql`. Current per-user tables: `user_inventory`, `user_inventory_items`, `user_inventory_usage`, `user_locations` (no herb_id), `user_tags`, `user_herb_tag_assignments`, `user_herb_notes`. When adding a new per-user table, also decide whether it belongs in the Account page export/import (`lib/userDataTransfer.ts`, bump `EXPORT_VERSION` if the file shape changes) - currently notes, tags, inventory, locations, items and usage trackers are all included (v3). Inventory types, unit conversion and reorder math live in `lib/inventory.ts`
+- **Per-user tables (`user_*`) are the exception to the template above** - never add `anon_read USING (true)`. Use four owner-only policies (select/insert/update/delete with `auth.uid() = user_id`), and grant to `authenticated`, not `anon`. Reference: `480_user_herb_notes.sql`. Current per-user tables: `user_intakes`, `user_intake_answers` (client intakes; not in the export), `user_inventory`, `user_inventory_items`, `user_inventory_usage`, `user_locations` (no herb_id), `user_tags`, `user_herb_tag_assignments`, `user_herb_notes`. When adding a new per-user table, also decide whether it belongs in the Account page export/import (`lib/userDataTransfer.ts`, bump `EXPORT_VERSION` if the file shape changes) - currently notes, tags, inventory, locations, items and usage trackers are all included (v3). Inventory types, unit conversion and reorder math live in `lib/inventory.ts`
 - **Herb merges must re-point per-user rows before deleting the losing herb** - every `user_*` table has `herb_id ... ON DELETE CASCADE`, so `DELETE FROM herbs` silently destroys that user data. Before the delete, `UPDATE` each `user_*` table's `herb_id` to the surviving herb. When the user already has a row for the surviving herb (UNIQUE on `user_id, herb_id`), combine instead: for `user_herb_notes` append the losing herb's `content_html`/`plain_text` to the survivor's; for `user_inventory` keep `in_stock = a OR b` and concatenate `notes`; `user_inventory_items` has no unique key, so just re-point; for `user_inventory_usage` (UNIQUE `user_id, herb_id, preparation`) delete the losing herb's tracker when the survivor already has one for that preparation; for tag assignments just delete the duplicate. Check `SELECT tablename FROM pg_tables WHERE schemaname='herbal' AND tablename LIKE 'user_%'` for the current list
 
 ## Common Migration Pattern: Add Herbs to a Body System

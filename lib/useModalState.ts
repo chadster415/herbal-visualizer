@@ -13,7 +13,8 @@ export function useModalState() {
   const [doubleExtractionOpen, setDoubleExtractionOpen] = useState(false);
   const [menstruumCalculatorOpen, setMenstruumCalculatorOpen] = useState(false);
   const [dosingInitialHerbs, setDosingInitialHerbs] = useState<DosingHerb[]>([]);
-  const [intakeFormOpen, setIntakeFormOpen] = useState(false);
+  const [mooreAssessmentOpen, setMooreAssessmentOpen] = useState(false);
+  const [intakeOpen, setIntakeOpen] = useState(false);
   const [bodyDiagramOpen, setBodyDiagramOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [flowerEssenceQuizOpen, setFlowerEssenceQuizOpen] = useState(false);
@@ -32,7 +33,8 @@ export function useModalState() {
     setDosingCalculatorOpen(false);
     setDoubleExtractionOpen(false);
     setMenstruumCalculatorOpen(false);
-    setIntakeFormOpen(false);
+    setMooreAssessmentOpen(false);
+    setIntakeOpen(false);
     setBodyDiagramOpen(false);
     setHelpOpen(false);
     setFlowerEssenceQuizOpen(false);
@@ -52,7 +54,8 @@ export function useModalState() {
     doubleExtractionOpen, setDoubleExtractionOpen,
     menstruumCalculatorOpen, setMenstruumCalculatorOpen,
     dosingInitialHerbs, setDosingInitialHerbs,
-    intakeFormOpen, setIntakeFormOpen,
+    mooreAssessmentOpen, setMooreAssessmentOpen,
+    intakeOpen, setIntakeOpen,
     bodyDiagramOpen, setBodyDiagramOpen,
     helpOpen, setHelpOpen,
     flowerEssenceQuizOpen, setFlowerEssenceQuizOpen,
