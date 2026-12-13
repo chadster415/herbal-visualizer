@@ -96,6 +96,9 @@ const FALLBACK_ALCOHOL_MAX = 95;
 const DEFAULT_STARTING_ETOH = 95;
 const DEFAULT_TARGET_ALCOHOL = 60;
 const DEFAULT_ABSORPTION_PCT = 25; // fallback when no category is selected
+const DEFAULT_GLYCERIN_PCT = 10;
+// Glycerin % is a share of the TOTAL menstruum (pure glycerin; the rest is distilled water / alcohol)
+const GLYCERIN_PRESETS = [10, 25, 50, 60, 75, 100];
 
 function ResultRow({ label, value, color }: { label: string; value: number | null; color: string }) {
   return (
@@ -124,7 +127,10 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
   const [targetAlcohol, setTargetAlcohol] = useState(DEFAULT_TARGET_ALCOHOL);
   const [startingEtoh, setStartingEtoh] = useState(DEFAULT_STARTING_ETOH);
   const [startingEtohInput, setStartingEtohInput] = useState(String(DEFAULT_STARTING_ETOH));
+  const [useAlcohol, setUseAlcohol] = useState(true);
   const [useGlycerin, setUseGlycerin] = useState(false);
+  const [glycerinPct, setGlycerinPct] = useState(DEFAULT_GLYCERIN_PCT);
+  const [glycerinPctInput, setGlycerinPctInput] = useState(String(DEFAULT_GLYCERIN_PCT));
   const [useVinegar, setUseVinegar] = useState(false);
 
   // '' = not yet selected / unrecognised
@@ -171,8 +177,7 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
     setSearch('');
     setShowDropdown(false);
     setMenstruum(undefined);
-    setUseGlycerin(false);
-    setUseVinegar(false);
+    // Solvent choices (alcohol / glycerin / vinegar checkboxes and glycerin %) persist across herb switches
 
     const guessed = guessAbsorptionLabel(herb.plant_part, herb.latin_name);
     setAbsorptionLabel(guessed ?? '');
@@ -201,6 +206,12 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
     }
   };
 
+  const applyGlycerinPct = (v: number) => {
+    const clamped = Math.min(Math.max(v, 0), 100);
+    setGlycerinPct(clamped);
+    setGlycerinPctInput(String(clamped));
+  };
+
   // Slider bounds
   const sliderMin = menstruum?.alcohol_pct_min ?? FALLBACK_ALCOHOL_MIN;
   const sliderMax = menstruum?.alcohol_pct_max ?? FALLBACK_ALCOHOL_MAX;
@@ -217,14 +228,23 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
   const effectiveGrams = effectiveTotalMl / ratioX;
   const expectedYieldMl = effectiveTotalMl * (1 - absorptionFraction);
 
-  const etohMl = startingEtoh > 0 ? (clampedTarget / 100 * effectiveTotalMl) / (startingEtoh / 100) : 0;
+  const etohMl = useAlcohol && startingEtoh > 0
+    ? (clampedTarget / 100 * effectiveTotalMl) / (startingEtoh / 100) : 0;
   const aqueousMl = effectiveTotalMl - etohMl;
-  const glycerinMl = useGlycerin && menstruum?.glycerin_pct != null
-    ? (menstruum.glycerin_pct / 100) * aqueousMl : 0;
   const vinegarMl = useVinegar && menstruum?.vinegar_pct != null
     ? (menstruum.vinegar_pct / 100) * aqueousMl : 0;
+  // Glycerin is a % of the total menstruum volume
+  const glycerinMl = useGlycerin ? (glycerinPct / 100) * effectiveTotalMl : 0;
   const waterMl = aqueousMl - glycerinMl - vinegarMl;
-  const isValid = startingEtoh >= clampedTarget && waterMl >= -0.01;
+  const maxGlycerinPct = effectiveTotalMl > 0
+    ? Math.max(0, Math.floor(((aqueousMl - vinegarMl) / effectiveTotalMl) * 100)) : 100;
+  const etohValid = !useAlcohol || startingEtoh >= clampedTarget;
+  const glycerinFits = waterMl >= -0.01;
+  const isValid = etohValid && glycerinFits;
+  // Final composition (water includes the water carried in by the ETOH stock)
+  const finalVinegarPct = effectiveTotalMl > 0 ? (vinegarMl / effectiveTotalMl) * 100 : 0;
+  const finalWaterPct = Math.max(0,
+    100 - (useAlcohol ? clampedTarget : 0) - (useGlycerin ? glycerinPct : 0) - finalVinegarPct);
 
   if (!isOpen) return null;
 
@@ -250,24 +270,32 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
         </div>
       )}
 
-      {!isValid && (
+      {!etohValid && (
         <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3 leading-relaxed">
           Starting ETOH % must be ≥ target alcohol %. Increase starting ETOH or lower the target.
+        </div>
+      )}
+      {etohValid && !glycerinFits && (
+        <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3 leading-relaxed">
+          Not enough room for {glycerinPct}% glycerin. With these settings the max is {maxGlycerinPct}%.
+          Lower the glycerin, lower the target alcohol, or use a stronger ETOH stock.
         </div>
       )}
 
       <div>
         <div className="text-sm font-semibold text-green-800 dark:text-green-300 mb-2">Ingredients to combine</div>
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-green-100 dark:border-gray-700 p-3 space-y-2">
-          <ResultRow
-            label={`${startingEtoh}% ETOH`}
-            value={isValid ? etohMl : null}
-            color="text-purple-700 dark:text-purple-300"
-          />
-          {useGlycerin && menstruum?.glycerin_pct != null && (
+          {useAlcohol && (
             <ResultRow
-              label={`Glycerin (${menstruum.glycerin_pct}%)`}
-              value={glycerinMl}
+              label={`${startingEtoh}% ETOH`}
+              value={isValid ? etohMl : null}
+              color="text-purple-700 dark:text-purple-300"
+            />
+          )}
+          {useGlycerin && (
+            <ResultRow
+              label={`Pure glycerin (${glycerinPct}%)`}
+              value={isValid ? glycerinMl : null}
               color="text-pink-600 dark:text-pink-400"
             />
           )}
@@ -280,7 +308,7 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
           )}
           <div className="border-t border-green-100 dark:border-gray-700 pt-2">
             <ResultRow
-              label="Water"
+              label="Distilled water"
               value={isValid ? Math.max(0, waterMl) : null}
               color="text-blue-600 dark:text-blue-400"
             />
@@ -289,7 +317,11 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
       </div>
 
       <p className="text-xs text-green-400 dark:text-green-600 leading-relaxed">
-        {clampedTarget}% final alcohol · from {startingEtoh}% ETOH stock
+        {useAlcohol && <>{clampedTarget}% final alcohol · from {startingEtoh}% ETOH stock<br /></>}
+        {useGlycerin && isValid && (
+          <>{glycerinPct}% glycerin · ~{finalWaterPct.toFixed(0)}% water{finalVinegarPct > 0 && ` · ${finalVinegarPct.toFixed(0)}% vinegar`}</>
+        )}
+        {!useAlcohol && !useGlycerin && <>Water only (no alcohol or glycerin)</>}
       </p>
     </div>
   ) : (
@@ -309,7 +341,7 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
           <div>
             <h2 className="text-xl font-bold text-green-900 dark:text-green-300">Menstruum Calculator</h2>
             <p className="text-xs text-green-600 dark:text-green-400 mt-0.5">
-              Calculate solvent volumes for alcohol tincture preparation
+              Calculate solvent volumes for tinctures and glycerites
             </p>
           </div>
           <button onClick={onClose} className="text-green-400 hover:text-green-700 transition-colors p-1">
@@ -534,6 +566,21 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
               )}
             </div>
 
+            {/* Alcohol toggle */}
+            <label className="flex items-center gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={useAlcohol}
+                onChange={(e) => setUseAlcohol(e.target.checked)}
+                className="w-4 h-4 accent-green-600 shrink-0"
+              />
+              <span className="text-sm font-semibold text-green-800 dark:text-green-300">
+                Include alcohol
+                {!useAlcohol && <span className="font-normal text-green-500 ml-1.5">(glycerite / water menstruum)</span>}
+              </span>
+            </label>
+
+            {useAlcohol && (<>
             {/* Target alcohol slider */}
             <div>
               <label className="block text-sm font-semibold text-green-800 dark:text-green-300 mb-2">
@@ -584,28 +631,78 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
                 <span className="text-xs text-green-400">(e.g., 95% grain alcohol, 80% vodka)</span>
               </div>
             </div>
+            </>)}
 
-            {/* Glycerin / Vinegar toggles */}
-            {selectedHerb && menstruum && (menstruum.glycerin_pct != null || menstruum.vinegar_pct != null) && (
-              <div>
-                <div className="text-sm font-semibold text-green-800 dark:text-green-300 mb-2">Additional solvents</div>
-                <div className="space-y-2">
-                  {menstruum.glycerin_pct != null && (
-                    <label className="flex items-center gap-3 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={useGlycerin}
-                        onChange={(e) => setUseGlycerin(e.target.checked)}
-                        className="w-4 h-4 accent-green-600 shrink-0"
-                      />
-                      <span className="text-sm text-green-800 dark:text-green-200">
-                        Add glycerin{' '}
-                        <span className="text-green-500">
-                          ({menstruum.glycerin_pct}% of water = {((menstruum.glycerin_pct / 100) * aqueousMl).toFixed(1)} mL)
-                        </span>
-                      </span>
-                    </label>
+            {/* Glycerin */}
+            <div>
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useGlycerin}
+                  onChange={(e) => setUseGlycerin(e.target.checked)}
+                  className="w-4 h-4 accent-green-600 shrink-0"
+                />
+                <span className="text-sm font-semibold text-green-800 dark:text-green-300">
+                  Add glycerin
+                  {menstruum?.glycerin_pct != null && (
+                    <span className="ml-2 text-xs font-normal text-green-500">
+                      (recommended {menstruum.glycerin_pct}%)
+                    </span>
                   )}
+                </span>
+              </label>
+              {useGlycerin && (
+                <div className="mt-3 pl-7 space-y-2">
+                  <div className="flex flex-wrap gap-2 items-center">
+                    {GLYCERIN_PRESETS.map(p => (
+                      <button
+                        key={p}
+                        onClick={() => applyGlycerinPct(p)}
+                        className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-all ${
+                          glycerinPct === p
+                            ? 'bg-pink-600 text-white border-pink-600'
+                            : 'bg-white dark:bg-gray-700 text-green-800 dark:text-green-200 border-green-300 dark:border-gray-600 hover:border-pink-400'
+                        }`}
+                      >
+                        {p}%
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={glycerinPct}
+                      onChange={(e) => applyGlycerinPct(parseInt(e.target.value))}
+                      className="flex-1 accent-pink-600"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={glycerinPctInput}
+                      onChange={(e) => {
+                        setGlycerinPctInput(e.target.value);
+                        const v = parseFloat(e.target.value);
+                        if (!isNaN(v) && v >= 0 && v <= 100) setGlycerinPct(v);
+                      }}
+                      className="w-20 border border-green-300 dark:border-gray-600 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-400 dark:bg-gray-800 dark:text-white"
+                    />
+                    <span className="text-sm text-green-600 dark:text-green-400">%</span>
+                  </div>
+                  <p className="text-xs text-green-500">
+                    Pure glycerin as a % of the total menstruum; the rest of the non-alcohol portion is distilled water.
+                    {useAlcohol && ` Max with current alcohol settings: ${maxGlycerinPct}%.`}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Vinegar toggle */}
+            {selectedHerb && menstruum && menstruum.vinegar_pct != null && (
+              <div>
+                <div className="space-y-2">
                   {menstruum.vinegar_pct != null && (
                     <label className="flex items-center gap-3 cursor-pointer">
                       <input

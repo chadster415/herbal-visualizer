@@ -13,6 +13,7 @@ import { HerbImageUpload } from './HerbImageUpload';
 import { HerbNotesSection } from './HerbNotesSection';
 import { MM_MATERIA_MEDICA } from '@/lib/mm-materia-medica';
 import { MM_HERBAL_TINCTURES } from '@/lib/mm-herbal-tinctures';
+import { HR_URLS } from '@/lib/hr-materia-medica';
 import { SupplementDetail } from './SupplementDetail';
 import { FlowerEssenceDetail } from './FlowerEssenceDetail';
 import { FAMILY_STYLES, type FlowchartFamily } from '@/lib/flowcharts';
@@ -1324,11 +1325,18 @@ function HerbDetailPanel({
         <div className="mb-6" ref={(el) => { sectionRefs.current.sourceNotes = el; }}>
           <SectionHeader title="Clinical References" open={sectionsOpen.sourceNotes} onToggle={() => toggleSection('sourceNotes')} />
           {sectionsOpen.sourceNotes && (() => {
-            const SECTION_ORDER = ['special_characteristics', 'individual_indications', 'combinations_technique'];
+            const SECTION_ORDER = [
+              'special_characteristics', 'individual_indications', 'combinations_technique',
+              'summary', 'clinical_use', 'energetics', 'traditional_use',
+            ];
             const SECTION_LABELS: Record<string, string> = {
               special_characteristics: 'Clinical Profile',
               individual_indications: 'Indications',
               combinations_technique: 'Formulation & Technique',
+              summary: 'Summary',
+              clinical_use: 'Clinical Use',
+              energetics: 'Energetics',
+              traditional_use: 'Traditional Use',
             };
             const bySource = new Map<number, SourceNote[]>();
             (herb.herb_source_notes ?? []).forEach((note) => {
@@ -1342,12 +1350,23 @@ function HerbDetailPanel({
                   const sorted = [...notes].sort((a, b) =>
                     SECTION_ORDER.indexOf(a.section_type) - SECTION_ORDER.indexOf(b.section_type)
                   );
+                  const monographUrl = src.short_name === 'herbal_reality' ? HR_URLS[herb.id] : undefined;
                   return (
                     <div key={src.id}>
                       <div className="mb-3">
                         <h4 className="text-sm font-semibold text-amber-800">{src.display_name}</h4>
                         {src.full_title && (
                           <p className="text-xs text-gray-500 italic">{src.full_title}{src.authors ? ` - ${src.authors}` : ''}{src.year ? ` (${src.year})` : ''}</p>
+                        )}
+                        {monographUrl && (
+                          <a
+                            href={monographUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs text-amber-700 hover:text-amber-900 hover:underline"
+                          >
+                            View full monograph
+                          </a>
                         )}
                       </div>
                       <div className="space-y-3">
