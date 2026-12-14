@@ -16,6 +16,19 @@ interface HerbOption {
   matchedAlias?: string;
 }
 
+interface AbsorptionBatch {
+  id: number;
+  batch_date: string;
+  fresh_dry: 'fresh' | 'dried' | 'semi-dried';
+  plant_part: string | null;
+  menstruum: string;
+  solvent: 'alcohol' | 'glycerin';
+  menstruum_ml: number;
+  final_ml: number;
+  ratio: string | null;
+  absorbed_pct: number;
+}
+
 interface Props {
   isOpen: boolean;
   onClose: () => void;
@@ -139,6 +152,9 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
   const [absorptionPct, setAbsorptionPct] = useState(DEFAULT_ABSORPTION_PCT);
   const [absorptionPctInput, setAbsorptionPctInput] = useState(String(DEFAULT_ABSORPTION_PCT));
 
+  // Measured absorption from real batches of this herb (herb_absorption_batches)
+  const [batches, setBatches] = useState<AbsorptionBatch[]>([]);
+
   const [desiredYield, setDesiredYield] = useState<number | null>(null);
   const [desiredYieldInput, setDesiredYieldInput] = useState('');
 
@@ -187,12 +203,17 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
       : DEFAULT_ABSORPTION_PCT;
     setAbsorptionPct(guessedPct);
     setAbsorptionPctInput(String(guessedPct));
+    setBatches([]);
 
-    const { data } = await supabase
-      .from('herb_menstruum')
-      .select('*')
-      .eq('herb_id', herb.id)
-      .maybeSingle();
+    const [{ data }, { data: batchData }] = await Promise.all([
+      supabase.from('herb_menstruum').select('*').eq('herb_id', herb.id).maybeSingle(),
+      supabase
+        .from('herb_absorption_batches')
+        .select('id, batch_date, fresh_dry, plant_part, menstruum, solvent, menstruum_ml, final_ml, ratio, absorbed_pct')
+        .eq('herb_id', herb.id)
+        .order('batch_date', { ascending: false }),
+    ]);
+    setBatches((batchData ?? []) as AbsorptionBatch[]);
 
     const m = data as HerbMenstruum | null;
     setMenstruum(m);
@@ -205,6 +226,31 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
       setTargetAlcohol(DEFAULT_TARGET_ALCOHOL);
     }
   };
+
+  // Pick the measured batches that best fit the current setup:
+  // same solvent (alcohol vs glycerite) first, then dried over fresh. Average that group.
+  const currentSolvent: AbsorptionBatch['solvent'] = !useAlcohol && useGlycerin ? 'glycerin' : 'alcohol';
+  const batchMatch = useMemo(() => {
+    if (batches.length === 0) return null;
+    const sameSolvent = batches.filter(b => b.solvent === currentSolvent);
+    const pool = sameSolvent.length > 0 ? sameSolvent : batches;
+    const dried = pool.filter(b => b.fresh_dry !== 'fresh');
+    const used = dried.length > 0 ? dried : pool;
+    const avg = used.reduce((sum, b) => sum + Number(b.absorbed_pct), 0) / used.length;
+    return {
+      pct: Math.max(0, Math.round(avg)),
+      used,
+      solventMatches: sameSolvent.length > 0,
+      freshOnly: dried.length === 0,
+    };
+  }, [batches, currentSolvent]);
+
+  // Auto-apply measured absorption; manual edits stick until the herb or solvent match changes
+  useEffect(() => {
+    if (!batchMatch) return;
+    setAbsorptionPct(batchMatch.pct);
+    setAbsorptionPctInput(String(batchMatch.pct));
+  }, [batchMatch]);
 
   const applyGlycerinPct = (v: number) => {
     const clamped = Math.min(Math.max(v, 0), 100);
@@ -466,10 +512,33 @@ export function MenstruumCalculatorModal({ isOpen, onClose }: Props) {
                   />
                   <span className="text-sm text-green-600 dark:text-green-400">% override</span>
                 </div>
-                {!absorptionLabel && (
+                {batchMatch && (
+                  <div className="mt-2 text-xs text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-700 rounded-lg px-3 py-2 space-y-1">
+                    <div className="font-semibold">
+                      Using your measured absorption: {batchMatch.pct}%
+                      {batchMatch.used.length > 1 && ` (average of ${batchMatch.used.length} batches)`}
+                    </div>
+                    {!batchMatch.solventMatches && (
+                      <div className="text-amber-600 dark:text-amber-400">
+                        No {currentSolvent === 'glycerin' ? 'glycerite' : 'alcohol'} batches yet - using your {currentSolvent === 'glycerin' ? 'alcohol' : 'glycerite'} data
+                      </div>
+                    )}
+                    {batchMatch.freshOnly && (
+                      <div className="text-amber-600 dark:text-amber-400">Only fresh-herb batches on file</div>
+                    )}
+                    <ul className="space-y-0.5">
+                      {batches.map(b => (
+                        <li key={b.id} className={batchMatch.used.includes(b) ? '' : 'opacity-50'}>
+                          {b.batch_date} · {b.fresh_dry} · {b.menstruum} · {b.ratio ?? '?'} · {b.menstruum_ml} → {b.final_ml} mL ({b.absorbed_pct}%)
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {!batchMatch && !absorptionLabel && (
                   <p className="text-xs text-amber-500 mt-1">Select plant type to refine absorption estimate</p>
                 )}
-                {absorptionLabel && absorptionAutoDetected && (
+                {!batchMatch && absorptionLabel && absorptionAutoDetected && (
                   <p className="text-xs text-green-500 mt-1">Auto-detected from plant part — change if needed</p>
                 )}
               </div>
