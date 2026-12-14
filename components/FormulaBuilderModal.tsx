@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, InformationCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, InformationCircleIcon, QuestionMarkCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
 
 type Stage = 'context' | 'build' | 'review';
 type Role = 'base' | 'synergist' | 'specific';
@@ -218,6 +218,8 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
   const [loading, setLoading] = useState(false);
   const [activeRole, setActiveRole] = useState<Role>('base');
   const [showInfo, setShowInfo] = useState(false);
+  // Which method's help page is showing (set by the ? next to each build button, or the current formula)
+  const [infoType, setInfoType] = useState<FormulaType>('3part');
   const [infoOpenRole, setInfoOpenRole] = useState<Role | null>(null);
 
   // Stage 1
@@ -522,12 +524,21 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
     <div className="max-w-lg mx-auto space-y-6 py-2 text-sm text-gray-700 leading-relaxed">
       <div>
         <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">The Art of Herbal Formulation</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 italic">Herbal Formularies, Vol. 3 — Jill Stansbury</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 italic">3-Part Triangle · Jill Stansbury, Herbal Formularies, Vol. 3</p>
+      </div>
+
+      <div className="rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 px-4 py-3">
+        <h3 className="font-semibold text-emerald-800 dark:text-emerald-300 mb-1">When to choose this method</h3>
+        <p>
+          A compact, three-herb formula where individualization is the point. The Specific is picked for the
+          person&apos;s unique presentation, so it suits cases where you know the patient&apos;s pulse, tongue,
+          affect and symptom quality. Roles are not given fixed proportions.
+        </p>
       </div>
 
       <p>
         Rather than prescribing a single herb for a diagnosis, this approach builds a formula around
-        at least three herbs that each play a distinct role — forming a <strong>triangle</strong>.
+        at least three herbs that each play a distinct role - forming a <strong>triangle</strong>.
         The aim is to treat the <em>person</em> and their unique presentation, not the diagnosis alone.
       </p>
 
@@ -544,7 +555,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
             <p>
               The nourishing foundation. Choose a tonic, restorative, alterative, adaptogenic, or nutritive herb
               with a strong affinity for the primary organ system. It should be broadly indicated, non-toxic, and
-              suited to long-term use — often the herb best known for supporting that system.
+              suited to long-term use - often the herb best known for supporting that system.
             </p>
             <p className="mt-1 text-gray-500 italic text-xs">
               Example: <em>Crataegus</em> for a cardiovascular formula; <em>Withania</em> for exhaustion-driven insomnia.
@@ -557,7 +568,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
             </div>
             <p>
               Corrects or complements the base, driving it to the right tissues. Addresses underlying contributing
-              factors — other organ systems, energetic imbalances, or constitutional patterns. Requires deeper case
+              factors - other organ systems, energetic imbalances, or constitutional patterns. Requires deeper case
               knowledge than choosing the base.
             </p>
             <p className="mt-1 text-gray-500 italic text-xs">
@@ -595,7 +606,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
           <h3 className="font-semibold text-gray-800 mb-1">Energetic Fine-Tuning</h3>
           <p>
             Herbs are chosen to match the patient&apos;s energetic state: hot or cold, damp or dry, tense or lax.
-            TCM (yin/yang), Ayurveda (doshas), and Western four-elements theory all offer frameworks — but even
+            TCM (yin/yang), Ayurveda (doshas), and Western four-elements theory all offer frameworks - but even
             simply noticing whether a patient runs hot or cold and choosing herbs with opposing qualities is a
             powerful guide.
           </p>
@@ -605,7 +616,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
           <p>
             Herbal medicine takes a <strong>physiologic</strong> approach: gently nourishing and restoring organ
             function over time rather than suppressing symptoms. The goal is to support the body&apos;s innate healing
-            capacity — the <em>vital force</em> — rather than opposing disease directly.
+            capacity - the <em>vital force</em> - rather than opposing disease directly.
           </p>
         </div>
         <div>
@@ -627,7 +638,16 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
     <div className="max-w-lg mx-auto space-y-6 py-2 text-sm text-gray-700 leading-relaxed">
       <div>
         <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">The 4-Tier Formula Structure</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 italic">Holly Bellebuono — An Herbalist&apos;s Guide to Formulary</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 italic">4-Tier Formula · Holly Bellebuono, An Herbalist&apos;s Guide to Formulary</p>
+      </div>
+
+      <div className="rounded-lg bg-sky-50 dark:bg-sky-900/20 border border-sky-200 dark:border-sky-800 px-4 py-3">
+        <h3 className="font-semibold text-sky-800 dark:text-sky-300 mb-1">When to choose this method</h3>
+        <p>
+          A layered formula with built-in proportions (2 : 1 : 1 : ½). The tonic carries the most weight, so it
+          suits longer-term, nourishing protocols for a body system, with room for secondary issues and an
+          optional organ-carrier herb.
+        </p>
       </div>
 
       <p>
@@ -660,7 +680,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
         <div>
           <h3 className="font-semibold text-gray-800 dark:text-gray-200 mb-1">Proportions</h3>
           <p>
-            The Tonic (Tier 1) is listed at 2 parts — double the quantity of the other tiers. Long-term
+            The Tonic (Tier 1) is listed at 2 parts - double the quantity of the other tiers. Long-term
             nourishment is the foundation; the specific and corollary herbs work at smaller quantities for
             shorter periods, while the tonic sustains the formula over weeks or months.
           </p>
@@ -669,7 +689,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
           <h3 className="font-semibold text-gray-800 dark:text-gray-200 mb-1">The Vehicle Is Optional</h3>
           <p>
             Not every formula needs a Tier 4 vehicle. If a multipurpose herb already serves as both tonic
-            and carrier, it may double up. When in doubt, leave the vehicle out — or add an extra Tier 1
+            and carrier, it may double up. When in doubt, leave the vehicle out - or add an extra Tier 1
             or Tier 3 herb to round the formula instead.
           </p>
         </div>
@@ -693,7 +713,8 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
       <div>
         <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Formula Builder</h2>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-          Build a herbal triangle formula — base, synergist, and specific — tailored to a patient&apos;s presentation.
+          Build a formula tailored to a patient&apos;s presentation using one of two methods. Tap
+          <QuestionMarkCircleIcon className="inline w-4 h-4 mx-0.5 -mt-0.5" /> to learn about each.
         </p>
       </div>
 
@@ -805,20 +826,52 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
       </div>
 
       <div className="space-y-2">
-        <button
-          onClick={async () => { setFormulaType('3part'); await fetchCandidates('3part'); setStage('build'); }}
-          disabled={!selectedSystem || !selectedDisorder || loading}
-          className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium transition-colors"
-        >
-          {loading ? 'Loading…' : <span className="flex items-center gap-2 justify-center">Build 3-Part Formula <ArrowRightIcon className="w-4 h-4" /></span>}
-        </button>
-        <button
-          onClick={async () => { setFormulaType('4part'); await fetchCandidates('4part'); setStage('build'); }}
-          disabled={!selectedSystem || !selectedDisorder || loading}
-          className="w-full py-3 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium transition-colors"
-        >
-          {loading ? 'Loading…' : <span className="flex items-center gap-2 justify-center">Build 4-Part Formula <ArrowRightIcon className="w-4 h-4" /></span>}
-        </button>
+        {([
+          {
+            type: '3part' as const,
+            title: '3-Part Triangle',
+            author: 'Jill Stansbury',
+            roles: 'Base · Synergist · Specific',
+            btn: 'bg-emerald-600 hover:bg-emerald-700',
+            help: 'text-emerald-600 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300',
+          },
+          {
+            type: '4part' as const,
+            title: '4-Tier Formula',
+            author: 'Holly Bellebuono',
+            roles: 'Tonic · Specific · Corollary · Vehicle',
+            btn: 'bg-sky-600 hover:bg-sky-700',
+            help: 'text-sky-600 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-300',
+          },
+        ]).map((m) => (
+          <div key={m.type} className="flex items-center gap-2">
+            <button
+              onClick={async () => { setFormulaType(m.type); await fetchCandidates(m.type); setStage('build'); }}
+              disabled={!selectedSystem || !selectedDisorder || loading}
+              className={`flex-1 py-2.5 px-4 rounded-lg ${m.btn} disabled:opacity-50 disabled:cursor-not-allowed text-white transition-colors`}
+            >
+              {loading ? 'Loading…' : (
+                <span className="flex items-center gap-3 justify-center">
+                  <span className="text-center">
+                    <span className="block font-semibold">
+                      Build {m.title} <span className="font-normal opacity-80">({m.author})</span>
+                    </span>
+                    <span className="block text-xs opacity-80">{m.roles}</span>
+                  </span>
+                  <ArrowRightIcon className="w-4 h-4 flex-shrink-0" />
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => { setInfoType(m.type); setShowInfo(true); }}
+              title={`About the ${m.title} method`}
+              aria-label={`About the ${m.title} method`}
+              className={`flex-shrink-0 ${m.help} transition-colors`}
+            >
+              <QuestionMarkCircleIcon className="w-7 h-7" />
+            </button>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -1429,9 +1482,9 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
               ))}
             </div>
           )}
-          {!showInfo && (
+          {!showInfo && stage !== 'context' && (
             <button
-              onClick={() => setShowInfo(true)}
+              onClick={() => { setInfoType(formulaType ?? '3part'); setShowInfo(true); }}
               title="About this method"
               className="w-6 h-6 rounded-full border border-gray-300 dark:border-gray-600 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:border-gray-400 transition-all text-xs font-bold leading-none flex items-center justify-center mr-8"
             >
@@ -1442,7 +1495,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
 
         {/* Content */}
         <div className={`flex-1 min-h-0 px-6 pb-6 ${(isBuild && !showInfo) ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'}`}>
-          {showInfo ? (formulaType === '4part' ? renderFourInfo() : renderInfo()) : (
+          {showInfo ? (infoType === '4part' ? renderFourInfo() : renderInfo()) : (
             <>
               {stage === 'context' && renderContext()}
               {stage === 'build'   && (formulaType === '4part' ? renderFourBuild() : renderBuild())}
