@@ -1,0 +1,106 @@
+{
+  "1564": {
+    "name": "Agastache / Patchouli",
+    "bold": ["grounding", "anxiety", "dissociation", "ADHD", "PTSD", "fungal and bacterial skin conditions", "athlete's foot", "acne", "eczema", "dry, cracked skin", "venotonic", "varicose veins", "phlebitis", "carminative", "astringent", "insect repellent", "aphrodisiac", "colds", "headaches", "nausea", "diarrhoea"]
+  },
+  "148": {
+    "name": "Agrimony",
+    "bold": ["astringent", "mild diarrhoea", "dysentery", "mucous colitis", "haemorrhoids", "permeable bowel mucosa", "hepatoprotective", "cholecystitis", "cholestasis", "catarrh", "sinusitis", "laryngitis", "tonsillitis", "cystitis", "incontinence", "chronic eczema", "psoriasis", "wounds", "uterine tonic", "period pain", "heavy bleeding", "tension", "warts"],
+    "herbs": ["calendula", "mugwort"]
+  },
+  "202": {
+    "name": "Aloe",
+    "bold": ["inner gel", "burns", "radiation burns", "sunburn", "wounds", "psoriasis", "eczema", "mouth ulcers", "acne", "genital herpes", "demulcent", "stimulant laxative", "strong laxative", "reflux", "heartburn", "peptic ulcer", "ulcerative colitis", "prediabetes", "candida", "rasayana", "purgative", "hair loss", "haemorrhoids"],
+    "herbs": ["senna", "cascara"],
+    "caution": ["internal use not advised in pregnancy or lactation"]
+  },
+  "2629": {
+    "name": "Andrographis",
+    "bold": ["immune-stimulating", "antiviral", "antibacterial", "biofilms", "colds", "flu", "sinusitis", "otitis media", "hepatoprotective", "choleretic", "hepatitis", "dysentery", "UTI", "vaginitis", "eczema", "acne", "convalescence", "toxic heat", "damp-heat", "vermifuge", "diabetes"],
+    "herbs": ["cardamom", "cinnamon", "ginger", "astragalus"]
+  },
+  "65": {
+    "name": "Angelica",
+    "bold": ["circulatory stimulant", "carminative", "carminatives", "dyspepsia", "flatulence", "colic", "bloating", "expectorant", "catarrh", "bronchitis", "delayed menses", "menstrual cramps", "endometriosis", "cold extremities", "Raynaud's", "migraines", "arthritis", "gout", "cystitis", "plague", "sciatica"],
+    "herbs": ["cramp bark", "calendula", "ginger"],
+    "caution": ["not for use in pregnancy", "furanocoumarins can cause photosensitivity"]
+  },
+  "108": {
+    "name": "Aniseed",
+    "bold": ["carminative", "antispasmodic", "colic", "functional dyspepsia", "IBS", "nausea", "flatulence", "expectorant", "mucolytic", "wet cough", "dry, spasmodic cough", "whooping cough", "asthma", "bronchitis", "galactagogue", "hot flushes", "PMS", "dysmenorrhoea", "PCOS", "mildly oestrogenic", "head lice", "scabies"],
+    "herbs": ["fennel", "caraway", "chamomile", "peppermint", "dandelion", "artichoke", "coltsfoot", "white horehound", "lobelia", "celery seed", "saffron"]
+  },
+  "114": {
+    "name": "Arnica",
+    "bold": ["bruises", "sprains", "myalgia", "osteoarthritis", "post-surgical swelling", "haematoma", "phlebitis", "varicose veins", "insect bites", "boils", "concussion", "tonsillitis", "laryngitis", "gingivitis", "rubefacient"],
+    "herbs": ["comfrey", "st john's wort", "wintergreen", "chilli", "calendula", "myrrh", "clove"],
+    "caution": ["External-only", "toxic if taken internally", "unbroken skin only", "can irritate skin or cause allergy", "warning that about 50 ml of tincture could kill", "it is no longer recommended internally"]
+  },
+  "172": {
+    "name": "Artichoke",
+    "bold": ["choleretic", "cholagogue", "fat and alcohol intolerance", "gallstones", "MASLD", "fatty liver", "hangovers", "constipation", "nausea", "bloating", "IBS", "damp-heat", "cholesterol", "hyperlipidaemia", "metabolic syndrome", "atherosclerosis", "diuretic", "jaundice", "hepatitis"],
+    "herbs": ["fennel", "peppermint", "chamomile", "dandelion", "burdock", "yellow dock"],
+    "caution": ["contraindicated in biliary obstruction, caution with active stones"]
+  },
+  "2645": {
+    "name": "Asafetida",
+    "bold": ["bloating", "flatulence", "colic", "intestinal spasm", "candida", "worms", "digestive fire", "antispasmodic", "asthma", "paralysis", "sciatica", "epilepsy", "cardiac pain", "delayed menses", "leucorrhoea", "low libido", "impotence", "infertility"],
+    "caution": ["may aggravate a very sensitive gut"]
+  },
+  "20": {
+    "name": "Ashwagandha",
+    "bold": ["rasayana", "medhya rasayana", "adaptogen", "adrenal exhaustion", "fatigue", "chronic insomnia", "low immunity", "recurrent infection", "arthritic", "muscle weakness", "anaemia", "convalescence", "male fertility", "libido", "dysmenorrhoea", "amenorrhoea", "hypo- and hyperthyroidism", "hot flushes", "galactagogue", "insufficient lactation"],
+    "herbs": ["ginger"]
+  },
+  "225": {
+    "name": "Astragalus",
+    "bold": ["qi tonic", "low immunity", "recurrent colds", "antiviral", "asthma", "hay fever", "COPD", "chronic fatigue", "post-viral fatigue", "long COVID", "heart failure", "angina", "stroke recovery", "chronic kidney disease", "diabetic nephropathy", "oedema", "metabolic syndrome", "type 2 diabetes", "rheumatoid arthritis", "prolapse", "spontaneous sweating"],
+    "herbs": ["rehmannia", "dang gui"],
+    "caution": ["stop during an active infection"]
+  },
+  "2381": {
+    "name": "Bacopa",
+    "bold": ["brain tonic", "nervine trophorestorative", "memory", "dementia", "Alzheimer's", "Parkinson's", "ADHD", "neuroprotective", "generalised anxiety", "insomnia", "burnout", "brain fog", "adaptogen", "cortisol", "cardiotonic", "palpitations", "arrhythmia", "epilepsy", "mania"]
+  },
+  "158": {
+    "name": "Barberry",
+    "bold": ["blood purifier", "amoebic dysentery", "infective diarrhoea", "hepatoprotective", "gallstones", "jaundice", "hepatitis", "cirrhosis", "haemorrhoids", "rheumatoid arthritis", "antiparasitic", "malaria", "recurrent cystitis", "hypertension", "arrhythmia", "type 2 diabetes", "gingivitis", "acne", "antipyretic"],
+    "herbs": ["horsetail", "cornsilk", "bilberry"],
+    "caution": ["not a stand-alone treatment, and back pain suggests kidney involvement needing medical care"]
+  },
+  "420": {
+    "name": "Basil",
+    "bold": ["carminative", "flatulence", "trapped wind", "IBS", "anxiolytic", "anxiety", "depression", "tension headaches", "migraine", "diabetes", "diuretic", "antifungal", "insect stings", "snakebite", "melancholy", "palpitations", "warts"]
+  },
+  "46": {
+    "name": "Bearberry",
+    "bold": ["urinary antiseptic", "lower UTIs", "lower UTI", "cystitis", "urethritis", "prostatitis", "astringent", "menorrhagia", "prolapse", "leucorrhoea", "thrush", "chronic diarrhoea", "H. pylori", "acute bronchitis", "melasma", "bedwetting"],
+    "herbs": ["corn silk", "horsetail", "juniper"],
+    "caution": ["recurrent infection is best managed with a herbalist", "strong or prolonged use risks rebound pigmentation and irritation"]
+  },
+  "1160": {
+    "name": "Bilberry",
+    "bold": ["astringent", "varicose veins", "haemorrhoids", "Raynaud's", "capillary fragility", "chronic venous insufficiency", "atherosclerosis", "high blood pressure", "cholesterol", "eye fatigue", "macular degeneration", "cataract", "retinopathy", "insulin resistance", "metabolic syndrome", "type 2 diabetes", "IBS", "IBD", "diarrhoea", "neuroprotective", "dysentery", "scurvy"],
+    "herbs": ["cranberry"]
+  },
+  "68": {
+    "name": "Birch",
+    "bold": ["diuretic", "uric acid", "urinary infections", "urinary antiseptic", "stones", "gravel", "osteoarthritis", "gout", "fibromyalgia", "neuralgia", "liver congestion", "constipation", "swollen lymph glands", "cellulitis", "eczema", "psoriasis", "scabies", "dandruff", "alopecia", "dropsy", "scurvy", "jaundice"]
+  },
+  "2556": {
+    "name": "Bitter Melon",
+    "bold": ["blood sugar", "insulin resistance", "diabetes", "anthelmintic", "antiviral", "herpes simplex", "urinary stones", "stones", "alterative", "anaemia"]
+  },
+  "1639": {
+    "name": "Bitter Orange Fruit",
+    "bold": ["food stagnation", "bloating", "constipation", "prolapse", "angina", "anxiety", "thymoleptic", "stress headaches", "hypertension", "palpitations", "carminative", "antispasmodic", "expectorant", "weight loss", "laxative", "emmenagogue", "atonic dyspepsia", "scurvy", "aphrodisiac"],
+    "herbs": ["hawthorn", "bai zhu", "rhubarb", "chai hu", "fennel", "ginger", "lemon balm", "motherwort", "skullcap", "oat straw", "ashwagandha"],
+    "caution": ["avoided in weakness"]
+  },
+  "25": {
+    "name": "Black Cohosh",
+    "bold": ["antispasmodic", "dysmenorrhoea", "PMS", "menopausal symptoms", "osteoporosis", "delayed menses", "tinnitus", "vertigo", "Meniere's disease", "anxiety and panic", "rheumatoid", "osteoarthritis", "lumbago", "sciatica", "neuralgia", "asthma", "whooping cough", "high blood pressure", "diaphoretic", "rattlesnake venom"],
+    "herbs": ["valerian"],
+    "caution": ["use cautiously in true migraine as it can cause vomiting"]
+  }
+}

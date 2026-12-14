@@ -338,6 +338,30 @@ function highlightHerbName(text: string, terms: string[]): React.ReactNode[] {
   });
 }
 
+// Clinical References content is HTML (curated <strong> and <a href="?herb=ID"> markup, same
+// convention as class_notes_synopsis). On top of that, "Label:" lead-ins are bolded automatically:
+// body systems at line start ("Nervous:") and sources mid-text (". Culpeper:").
+const NOTE_LINE_LABEL = /^([^:\n<>]{2,50}):(?=\s)/gm;
+const NOTE_MID_LABEL = /([.;]\s+)([A-Z][A-Za-z0-9'’&\- ]{1,40}(?:\s?\([^)<>]{1,40}\))?):(?=\s)/g;
+
+function sourceNoteHtml(content: string): string {
+  return content
+    .replace(NOTE_LINE_LABEL, '<strong>$1:</strong>')
+    .replace(NOTE_MID_LABEL, '$1<strong>$2:</strong>');
+}
+
+// Click handler for HTML blocks containing <a href="?herb=ID"> links
+function herbLinkClickHandler(onNavigateToHerb?: (id: number) => void) {
+  return (e: React.MouseEvent<HTMLElement>) => {
+    const anchor = (e.target as HTMLElement).closest('a[href]');
+    if (!anchor) return;
+    const match = (anchor.getAttribute('href') ?? '').match(/[?&]herb=(\d+)/);
+    if (!match) return;
+    e.preventDefault();
+    onNavigateToHerb?.(Number(match[1]));
+  };
+}
+
 function SectionHeader({ title, open, onToggle }: { title: string; open: boolean; onToggle: () => void }) {
   return (
     <div
@@ -1375,9 +1399,11 @@ function HerbDetailPanel({
                             <h5 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
                               {SECTION_LABELS[note.section_type] ?? note.section_type}
                             </h5>
-                            <div className="text-sm text-gray-700 whitespace-pre-line leading-relaxed bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-                              {note.content}
-                            </div>
+                            <div
+                              className="text-sm text-gray-700 whitespace-pre-line leading-relaxed bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 synopsis-text"
+                              onClick={herbLinkClickHandler(onNavigateToHerb)}
+                              dangerouslySetInnerHTML={{ __html: sourceNoteHtml(note.content) }}
+                            />
                           </div>
                         ))}
                       </div>
@@ -1405,14 +1431,7 @@ function HerbDetailPanel({
                 <div className="border border-teal-300 rounded-lg px-4 py-3 bg-teal-100/60">
                   <p
                     className="text-sm text-gray-800 leading-relaxed synopsis-text"
-                    onClick={(e) => {
-                      const anchor = (e.target as HTMLElement).closest('a[href]');
-                      if (!anchor) return;
-                      const match = (anchor.getAttribute('href') ?? '').match(/[?&]herb=(\d+)/);
-                      if (!match) return;
-                      e.preventDefault();
-                      onNavigateToHerb?.(Number(match[1]));
-                    }}
+                    onClick={herbLinkClickHandler(onNavigateToHerb)}
                     dangerouslySetInnerHTML={{ __html: herb.class_notes_synopsis }}
                   />
                 </div>

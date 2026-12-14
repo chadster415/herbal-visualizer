@@ -1,0 +1,711 @@
+{
+  "22": {
+    "name": "Burdock",
+    "bold": [
+      "depurative",
+      "eczema",
+      "psoriasis",
+      "dermatitis",
+      "seborrhoeic",
+      "diaphoretic",
+      "anorexia nervosa",
+      "constipation",
+      "diuretic",
+      "minor UTI",
+      "fluid retention",
+      "insulin resistance",
+      "diabetes",
+      "metabolic syndrome",
+      "osteoarthritis",
+      "gout",
+      "rheumatoid arthritis",
+      "blood purifier",
+      "old ulcers",
+      "wind-heat",
+      "measles",
+      "mumps",
+      "boils",
+      "abscesses",
+      "dropsy"
+    ],
+    "herbs": [
+      "artichoke",
+      "dandelion",
+      "yellow dock",
+      "cleavers",
+      "slippery elm",
+      "rhubarb"
+    ],
+    "caution": [
+      "start low and combine with eliminatives",
+      "can temporarily aggravate skin, so titrate from a low dose"
+    ]
+  },
+  "31": {
+    "name": "Blue Flag",
+    "bold": [
+      "alterative",
+      "constipation",
+      "mild laxative",
+      "nausea",
+      "emetic",
+      "chronic hepatitis",
+      "jaundice",
+      "soft glandular enlargement",
+      "soft glandular enlargements",
+      "lymphadenitis",
+      "ascites",
+      "oedema",
+      "weight loss",
+      "soft goitre",
+      "goitre",
+      "eczema",
+      "psoriasis",
+      "boils",
+      "sciatica",
+      "psoriatic arthritis",
+      "migraine",
+      "hepatic congestion",
+      "antisyphilitic",
+      "dropsy"
+    ],
+    "herbs": [
+      "poke root",
+      "burdock",
+      "echinacea"
+    ],
+    "caution": [
+      "narrow therapeutic window",
+      "serious conditions only with a herbalist",
+      "Use under a herbalist because of its narrow dose range"
+    ]
+  },
+  "50": {
+    "name": "Boneset",
+    "bold": [
+      "diaphoretic",
+      "flu",
+      "influenza",
+      "fevers",
+      "chills",
+      "profound fatigue",
+      "deep musculoskeletal aching",
+      "acute bronchitis",
+      "catarrh",
+      "allergic rhinitis",
+      "expectorant",
+      "phagocytosis",
+      "indigestion",
+      "bloating",
+      "laxative",
+      "intestinal worms",
+      "malaria",
+      "typhoid",
+      "yellow fever",
+      "muscular rheumatism",
+      "tapeworm"
+    ],
+    "herbs": [
+      "yarrow",
+      "elderflower"
+    ],
+    "caution": [
+      "a short-term acute remedy, not a tonic"
+    ]
+  },
+  "70": {
+    "name": "Calendula",
+    "bold": [
+      "lymphatic",
+      "swollen nodes",
+      "lymphoedema",
+      "water retention",
+      "cancer support",
+      "bruises",
+      "abrasions",
+      "slow-healing wounds",
+      "burns",
+      "sunburn",
+      "acne",
+      "athlete's foot",
+      "ringworm",
+      "shingles",
+      "nappy rash",
+      "eczema",
+      "dermatitis",
+      "inflamed gums",
+      "sore throat",
+      "laryngitis",
+      "styes",
+      "gastritis",
+      "reflux oesophagitis",
+      "choleretic",
+      "jaundice",
+      "hepatitis",
+      "cirrhosis",
+      "candida",
+      "PMS",
+      "varicose veins",
+      "haemorrhoids",
+      "cicatrizer",
+      "astringent",
+      "gum disease",
+      "broken capillaries"
+    ],
+    "herbs": [
+      "comfrey"
+    ],
+    "caution": [
+      "Long-standing swollen nodes need medical review",
+      "may be too drying for scaly, dry ones"
+    ]
+  },
+  "72": {
+    "name": "Blue Cohosh",
+    "bold": [
+      "uterine tonic",
+      "small-joint rheumatism",
+      "dysmenorrhoea",
+      "amenorrhoea",
+      "endometriosis",
+      "cervicitis",
+      "luteal dysfunction",
+      "high prolactin",
+      "fertility",
+      "fibroids",
+      "PCOS",
+      "menopause",
+      "uterine weakness",
+      "slow-starting labour",
+      "weak contractions",
+      "rheumatism of the small joints",
+      "bronchial spasm",
+      "bronchitis",
+      "asthma",
+      "whooping cough",
+      "colds and flu",
+      "wind-cold",
+      "miscarriage",
+      "false pains"
+    ],
+    "herbs": [
+      "agnus castus",
+      "false unicorn",
+      "motherwort",
+      "yarrow",
+      "black haw"
+    ],
+    "caution": [
+      "now practitioner-only in pregnancy because of fetal safety concerns",
+      "case reports of fetal harm (Wood notes possible effects on the baby's heart) mean qualified supervision only",
+      "though some sources advise against this"
+    ]
+  },
+  "94": {
+    "name": "Black Haw",
+    "bold": [
+      "uterine tonic",
+      "antispasmodic",
+      "dysmenorrhoea",
+      "threatened miscarriage",
+      "heavy periods",
+      "uterine congestion",
+      "endometriosis",
+      "morning sickness",
+      "after-pains",
+      "post-partum haemorrhage",
+      "leg cramps",
+      "gestational hypertension",
+      "hypertension",
+      "asthma",
+      "spasmodic coughs",
+      "back pain",
+      "migraine",
+      "ADHD",
+      "menorrhagia",
+      "dysentery",
+      "palpitations",
+      "epilepsy"
+    ],
+    "herbs": [
+      "wild yam",
+      "cramp bark",
+      "hawthorn",
+      "ginger",
+      "wild cherry",
+      "slippery elm",
+      "mullein"
+    ],
+    "caution": [
+      "use in pregnancy under a herbalist's guidance"
+    ]
+  },
+  "118": {
+    "name": "Bladderwrack",
+    "bold": [
+      "iodine-deficient",
+      "iodine deficiency",
+      "underactive thyroid",
+      "goitre",
+      "obesity",
+      "rheumatic joints",
+      "hypothyroidism",
+      "type 2 diabetes",
+      "metabolic syndrome",
+      "weight loss",
+      "cholesterol",
+      "reflux",
+      "GORD",
+      "gastritis",
+      "peptic ulcer",
+      "appetite suppressant",
+      "rheumatoid arthritis",
+      "herpes simplex",
+      "gout"
+    ],
+    "herbs": [
+      "ashwagandha",
+      "guggul",
+      "black seed",
+      "marshmallow",
+      "licorice"
+    ],
+    "caution": [
+      "can worsen autoimmune hypothyroidism (Hashimoto's), and high iodine may reduce thyroid hormone synthesis, so test first and use under an experienced practitioner"
+    ]
+  },
+  "128": {
+    "name": "California Poppy",
+    "bold": [
+      "anxiolytic",
+      "sedative",
+      "analgesic",
+      "safe for children",
+      "nervous tension",
+      "acute anxiety",
+      "panic attacks",
+      "burnout",
+      "depression",
+      "insomnia",
+      "migraine",
+      "neuralgia",
+      "neuropathy",
+      "sciatica",
+      "shingles",
+      "IBS",
+      "colic",
+      "bedwetting",
+      "palpitations",
+      "antihypertensive",
+      "lice"
+    ],
+    "herbs": [
+      "passionflower",
+      "hops",
+      "valerian",
+      "corydalis",
+      "hawthorn"
+    ]
+  },
+  "133": {
+    "name": "Bugleweed",
+    "bold": [
+      "palpitations",
+      "anxiety",
+      "insomnia",
+      "overactive thyroid",
+      "hyperthyroidism",
+      "Graves' disease",
+      "beta-blocker",
+      "nervous tachycardia",
+      "angina",
+      "cardiotonic",
+      "congestive heart failure",
+      "cardiac oedema",
+      "hypervigilance",
+      "irritability",
+      "dry irritating cough",
+      "chronic bronchitis",
+      "asthma",
+      "diaphoretic",
+      "pericarditis",
+      "endocarditis"
+    ],
+    "herbs": [
+      "hawthorn",
+      "motherwort",
+      "lemon balm",
+      "elecampane"
+    ],
+    "caution": [
+      "use under qualified guidance"
+    ]
+  },
+  "156": {
+    "name": "Blackberry",
+    "bold": [
+      "astringent",
+      "antibacterial",
+      "diarrhoea",
+      "dysentery",
+      "hyperpermeable gut",
+      "haemorrhoids",
+      "H. pylori",
+      "period pain",
+      "heavy periods",
+      "labour",
+      "phlegmy coughs",
+      "oedema",
+      "fluid retention",
+      "diabetes",
+      "conjunctivitis",
+      "cystitis"
+    ],
+    "herbs": [
+      "raspberry"
+    ],
+    "caution": [
+      "seek advice if over three days"
+    ]
+  },
+  "175": {
+    "name": "Black Root",
+    "bold": [
+      "cholagogue",
+      "sluggish liver",
+      "chronic constipation",
+      "sluggish digestion",
+      "poor fat tolerance",
+      "laxative",
+      "gallbladder disorders",
+      "cholecystitis",
+      "purgative",
+      "emetic",
+      "typhus",
+      "bilious fevers",
+      "colic"
+    ],
+    "herbs": [
+      "dandelion",
+      "barberry",
+      "fennel",
+      "peppermint",
+      "ginger"
+    ],
+    "caution": [
+      "too high a dose can cause diarrhoea and vomiting"
+    ]
+  },
+  "212": {
+    "name": "Black Horehound",
+    "bold": [
+      "antiemetic",
+      "nervine",
+      "nausea",
+      "motion sickness",
+      "migraine",
+      "anxiety",
+      "expectorant",
+      "labyrinthitis",
+      "nervous dyspepsia",
+      "biliousness",
+      "bilious colic",
+      "morning sickness",
+      "mild insomnia",
+      "panic attacks",
+      "fainting",
+      "chronic pain",
+      "antidepressant",
+      "menstrual cramps",
+      "bronchitis",
+      "asthma",
+      "wounds",
+      "MRSA",
+      "intestinal worms",
+      "depression",
+      "chronic cough",
+      "tuberculosis",
+      "labour pains"
+    ],
+    "herbs": [
+      "ginger",
+      "peppermint",
+      "catnip",
+      "marshmallow",
+      "hawthorn",
+      "passionflower",
+      "valerian",
+      "cramp bark",
+      "skullcap",
+      "jamaican dogwood",
+      "hyssop",
+      "lobelia",
+      "mullein",
+      "motherwort"
+    ],
+    "caution": [
+      "caution in pregnancy"
+    ]
+  },
+  "224": {
+    "name": "Bupleurum",
+    "bold": [
+      "shaoyang",
+      "alternating chills and fever",
+      "malarial fevers",
+      "antiviral",
+      "immunomodulating",
+      "Liver qi stagnation",
+      "irritability",
+      "dizziness",
+      "vertigo",
+      "headache",
+      "anxiety",
+      "depression",
+      "PMS",
+      "antidepressant",
+      "neuroprotective",
+      "menstrual pain",
+      "amenorrhoea",
+      "uterine prolapse",
+      "sinking yang",
+      "reflux",
+      "nausea",
+      "bloating",
+      "haemorrhoids",
+      "IBS",
+      "deficiency fever"
+    ],
+    "herbs": [
+      "peony",
+      "astragalus",
+      "dang gui",
+      "bitter orange",
+      "rehmannia",
+      "goji",
+      "ginseng",
+      "atractylodes",
+      "poria",
+      "baikal skullcap",
+      "ginger",
+      "cinnamon",
+      "pinellia",
+      "licorice",
+      "jujube"
+    ],
+    "caution": [
+      "Not for mania, severe anger or Liver Fire, where its raising action worsens heat",
+      "not for Liver yang rising",
+      "Can deplete yin, so use carefully in deficiency"
+    ]
+  },
+  "288": {
+    "name": "Black Walnut",
+    "bold": [
+      "astringent",
+      "antiparasitic",
+      "antifungal",
+      "constipation",
+      "diarrhoea",
+      "bilious colic",
+      "H. pylori",
+      "candida",
+      "intestinal worms",
+      "depurative",
+      "alterative",
+      "acne",
+      "impetigo",
+      "psoriasis",
+      "eczema",
+      "ringworm",
+      "athlete's foot",
+      "burns",
+      "boils",
+      "anticatarrhal",
+      "tonsillitis",
+      "goitre",
+      "hypothyroidism",
+      "hypoglycaemic",
+      "vasotonic",
+      "alopecia",
+      "snakebite",
+      "vermifuge",
+      "scrofula",
+      "diphtheria"
+    ]
+  },
+  "1507": {
+    "name": "Caltrop Fruit / Puncturevine",
+    "bold": [
+      "diuretic",
+      "stones",
+      "kidney infection",
+      "renal colic",
+      "kidney stones",
+      "urinary retention",
+      "haematuria",
+      "prostate problems",
+      "fertility",
+      "libido",
+      "spermatogenesis",
+      "DHEA",
+      "infertility",
+      "impotence",
+      "lactation",
+      "itchy skin",
+      "itching skin"
+    ]
+  },
+  "2247": {
+    "name": "Bupleurum (chinense)",
+    "bold": [
+      "shaoyang",
+      "alternating chills and fever",
+      "malarial fevers",
+      "antiviral",
+      "immunomodulating",
+      "Liver qi stagnation",
+      "irritability",
+      "dizziness",
+      "vertigo",
+      "headache",
+      "anxiety",
+      "depression",
+      "PMS",
+      "antidepressant",
+      "neuroprotective",
+      "menstrual pain",
+      "amenorrhoea",
+      "uterine prolapse",
+      "sinking yang",
+      "reflux",
+      "nausea",
+      "bloating",
+      "haemorrhoids",
+      "IBS",
+      "deficiency fever"
+    ],
+    "herbs": [
+      "peony",
+      "astragalus",
+      "dang gui",
+      "bitter orange",
+      "rehmannia",
+      "goji",
+      "ginseng",
+      "atractylodes",
+      "poria",
+      "baikal skullcap",
+      "ginger",
+      "cinnamon",
+      "pinellia",
+      "licorice",
+      "jujube"
+    ],
+    "caution": [
+      "Not for mania, severe anger or Liver Fire, where its raising action worsens heat",
+      "not for Liver yang rising",
+      "Can deplete yin, so use carefully in deficiency"
+    ]
+  },
+  "2498": {
+    "name": "Black Pepper",
+    "bold": [
+      "kindles digestion",
+      "low appetite",
+      "sluggish digestion",
+      "colic",
+      "flatulence",
+      "bloating",
+      "ama",
+      "worms",
+      "bioenhancer",
+      "malabsorption",
+      "productive cough",
+      "asthma",
+      "bronchitis",
+      "pneumonia",
+      "blocked sinuses",
+      "trikatu",
+      "malaria",
+      "cirrhosis",
+      "dysmenorrhoea",
+      "amenorrhoea",
+      "diabetes",
+      "insulin sensitivity",
+      "impotence",
+      "boils",
+      "toothache",
+      "rasayana",
+      "anorexia"
+    ],
+    "herbs": [
+      "ginger"
+    ]
+  },
+  "2601": {
+    "name": "Cannabis",
+    "bold": [
+      "endocannabinoid system",
+      "pain",
+      "insomnia",
+      "hypnotic",
+      "anxiety",
+      "epilepsy",
+      "Parkinson's",
+      "cancer",
+      "gout",
+      "rheumatism"
+    ],
+    "caution": [
+      "its biphasic effect can worsen anxiety at the wrong dose"
+    ]
+  },
+  "2749": {
+    "name": "Cacao",
+    "bold": [
+      "nervine",
+      "cardioprotective",
+      "vasodilator",
+      "mood enhancer",
+      "antidepressant",
+      "low mood",
+      "PMS",
+      "fatigue",
+      "brain fog",
+      "neuroprotective",
+      "Alzheimer's",
+      "nitric oxide",
+      "atherosclerosis",
+      "insulin sensitivity",
+      "aphrodisiac",
+      "libido",
+      "heart opener",
+      "nervous exhaustion",
+      "emaciation"
+    ]
+  },
+  "2752": {
+    "name": "Calamus",
+    "bold": [
+      "mental fog",
+      "concentration",
+      "memory",
+      "mental sluggishness",
+      "depression",
+      "speech difficulties",
+      "stroke",
+      "epilepsy",
+      "nervous stimulant",
+      "carminative",
+      "dyspepsia",
+      "flatulence",
+      "wet coughs",
+      "sinus congestion",
+      "nasal polyps",
+      "rhinitis",
+      "gravel",
+      "urinary infections"
+    ]
+  }
+}
