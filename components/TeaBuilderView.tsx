@@ -365,7 +365,22 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
   const tasteProfile = blendTasteProfile(items);
   const tastesMissing = missingTastes(tasteProfile);
   const tastesPresent = SIX_TASTES.length - tastesMissing.length;
-  const tasteSuggestions = suggestAdditives(additiveCands, items, input, tastesMissing, 8);
+  // Additives (fruits, citrus, spices, bases) plus the goal's own tea herbs: salty in particular comes almost
+  // only from regular herbs (nettle, oat, violet, seaweeds), never from the additive kinds.
+  const tasteSuggestions = suggestAdditives([...additiveCands, ...teaCandidates.filter((c) => !c.herb.additiveKind)], items, input, tastesMissing, 8);
+  // Regular (non-additive) tea herbs that add a missing taste, from ALL tea herbs; goal-relevant ones first
+  const goalRelevance = new Map(candidates.map((c) => [c.herb.id, c.relevance]));
+  const tasteFillers = tastesMissing.length
+    ? herbs
+        .filter((h) => !h.additiveKind && (h.suitability === 'tea' || h.suitability === 'tea_limited')
+          && h.tastes.some((t) => tastesMissing.includes(t))
+          && !items.some((i) => i.herb.id === h.id)
+          && (!input.stockOnly || stock.has(h.id)))
+        .sort((a, b) => (goalRelevance.get(b.id) ?? 0) - (goalRelevance.get(a.id) ?? 0)
+          || Number(stock.has(b.id)) - Number(stock.has(a.id))
+          || b.palatability - a.palatability)
+        .slice(0, 12)
+    : [];
   const colorAccents = useMemo(() => {
     if (taste < 4 || !items.length) return [];
     if (items.some((i) => i.herb.color && !['green', 'brown', 'white'].includes(i.herb.color))) return [];
@@ -502,7 +517,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
 
   // One herb in the Add panel: name, stock tick, taste dots, then a button per role (+ = Flavor).
   const renderAddChip = (h: TeaHerb, additive = false) => {
-    const fills = additive ? h.tastes.filter((t) => tastesMissing.includes(t)) : [];
+    const fills = h.tastes.filter((t) => tastesMissing.includes(t));
     return (
       <span
         key={h.id}
@@ -828,6 +843,22 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                           Additives to round out the taste
                           {tastesMissing.length > 0 && <span className="normal-case font-normal tracking-normal"> - highlighted ones add what the blend lacks ({tastesMissing.map((t) => TASTE_INFO[t].label.toLowerCase()).join(', ')})</span>}
                         </p>
+                        {tasteFillers.length > 0 && (
+                          <div>
+                            <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+                              Herbs that add {tastesMissing.map((t) => TASTE_INFO[t].label.toLowerCase()).join(' or ')}
+                              <span className="text-gray-400"> - ★ also fits your goal</span>
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {tasteFillers.map((h) => (
+                                <span key={h.id} className="inline-flex items-center gap-0.5">
+                                  {(goalRelevance.get(h.id) ?? 0) > 0 && <span className="text-green-700 dark:text-green-400 text-xs" title="Also acts on your goal">★</span>}
+                                  {renderAddChip(h)}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         {(Object.keys(ADDITIVE_KIND_LABEL) as AdditiveKind[]).map((kind) => {
                           const list = additiveCands
                             .filter((c) => c.herb.additiveKind === kind && !items.some((i) => i.herb.id === c.herb.id))
@@ -986,8 +1017,8 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                             {tasteSuggestions.map(({ cand, fills }) => (
                               <button
                                 key={cand.herb.id}
-                                onClick={() => addHerb(cand.herb.id, 'flavor')}
-                                title={`Add as Flavor. Tastes: ${cand.herb.tastes.join(', ')}${cand.relevantActions.length ? `. Also fits your goal: ${cand.relevantActions.slice(0, 3).join(', ')}` : ''}`}
+                                onClick={() => addHerb(cand.herb.id, cand.herb.additiveKind ? 'flavor' : 'support')}
+                                title={`Add as ${cand.herb.additiveKind ? 'Flavor' : 'Support'}. Tastes: ${cand.herb.tastes.join(', ')}${cand.relevantActions.length ? `. Also fits your goal: ${cand.relevantActions.slice(0, 3).join(', ')}` : ''}`}
                                 className="inline-flex items-center gap-1 rounded-full border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-gray-800 px-2 py-0.5 hover:bg-amber-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
                               >
                                 <PlusIcon className="w-3 h-3" />
