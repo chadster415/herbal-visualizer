@@ -58,11 +58,16 @@ export function RecipeImageUpload({ recipeId, isLoggedIn }: Props) {
       });
       if (!putRes.ok) throw new Error('Upload failed');
 
-      // Remove previous image if any
-      if (imageKey) {
-        await supabase.from('recipe_images').delete().eq('recipe_id', recipeId).eq('image_key', imageKey);
-      }
-      await supabase.from('recipe_images').insert({ recipe_id: recipeId, image_key: newKey });
+      // Register server-side (RLS blocks browser writes to recipe_images); replaces any previous image
+      const confirmRes = await fetch(`/api/recipe-image/${recipeId}/confirm`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ imageKey: newKey }),
+      });
+      if (!confirmRes.ok) throw new Error('Failed to save image');
 
       setImageKey(newKey);
     } catch (err) {
@@ -70,7 +75,7 @@ export function RecipeImageUpload({ recipeId, isLoggedIn }: Props) {
     } finally {
       setUploading(false);
     }
-  }, [recipeId, imageKey]);
+  }, [recipeId]);
 
   const handleRemove = useCallback(async () => {
     if (!imageKey) return;
@@ -83,7 +88,6 @@ export function RecipeImageUpload({ recipeId, isLoggedIn }: Props) {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Failed to remove image');
-      await supabase.from('recipe_images').delete().eq('recipe_id', recipeId).eq('image_key', imageKey);
       setImageKey(null);
       setLightboxOpen(false);
     } catch (err) {

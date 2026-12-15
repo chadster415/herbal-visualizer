@@ -314,8 +314,9 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
         if (season && r.recipe_seasons.some((s) => s.season === season)) { match += goal === 'season' ? 2 : 1; why.push(SEASON_INFO[season].label); }
         const linked = r.recipe_herbs.filter((h) => h.herb_id != null);
         const have = linked.filter((h) => stock.has(h.herb_id!)).length;
+        const missing = [...new Set(linked.filter((h) => !stock.has(h.herb_id!)).map((h) => h.herbs?.common_name ?? h.herb_name_override ?? '').filter(Boolean))];
         // Stock counts only real herb rows, not water, milk, sweeteners or other name-only ingredients
-        return { recipe: r, match, why, have, total: linked.length };
+        return { recipe: r, match, why, have, total: linked.length, missing };
       })
       .sort((a, b) => b.match - a.match || b.have / (b.total || 1) - a.have / (a.total || 1));
   }, [ready, recipes, goal, expandedSystemIds, disorderLinks, season, stock, systemId, systemName]);
@@ -703,9 +704,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                             {b.name}
                           </span>
                           {b.herbs.length > 0 && (
-                            <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${have === b.herbs.length ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
-                              {have}/{b.herbs.length} in stock
-                            </span>
+                            <StockBadge have={have} total={b.herbs.length} missing={[...new Set(b.herbs.filter((h) => !stock.has(h.herb_id)).map((h) => h.name))]} />
                           )}
                         </div>
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{b.herbs.map((h) => h.name).join(', ')}</p>
@@ -721,7 +720,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                 <p className="text-sm text-gray-500 dark:text-gray-400">No recipes or saved blends contain that keyword or herb.</p>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(showAllRecipes ? filteredRecipes : filteredRecipes.slice(0, 6)).map(({ recipe, why, have, total, match }) => (
+                {(showAllRecipes ? filteredRecipes : filteredRecipes.slice(0, 6)).map(({ recipe, why, have, total, match, missing }) => (
                   <button
                     key={recipe.id}
                     onClick={() => onRecipeClick(recipe.id, recipe.recipe_body_systems[0]?.body_system_id ?? 0)}
@@ -731,11 +730,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-semibold text-gray-800 dark:text-gray-100">{recipe.name}</span>
-                      {isLoggedIn && total > 0 && (
-                        <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${have === total ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
-                          {have}/{total} in stock
-                        </span>
-                      )}
+                      {isLoggedIn && total > 0 && <StockBadge have={have} total={total} missing={missing} />}
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                       {recipe.recipe_herbs.slice().sort((a, b) => a.sort_order - b.sort_order).map((h) => h.herbs?.common_name ?? h.herb_name_override).join(', ')}
@@ -1120,6 +1115,22 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
 }
 
 // ─── Small pieces ────────────────────────────────────────────────────────────
+
+// "x/y in stock" badge; hovering shows which herbs are missing
+function StockBadge({ have, total, missing }: { have: number; total: number; missing: string[] }) {
+  const complete = have === total;
+  return (
+    <span className={`group/stock relative shrink-0 text-xs px-1.5 py-0.5 rounded ${complete ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600 cursor-help'}`}>
+      {have}/{total} in stock
+      {!complete && missing.length > 0 && (
+        <span className="pointer-events-none absolute right-0 top-full mt-1 z-20 hidden group-hover/stock:block w-max max-w-[16rem] rounded-lg bg-gray-900 text-white text-xs px-2.5 py-2 shadow-lg text-left">
+          <span className="block font-semibold mb-0.5">Missing</span>
+          {missing.map((m) => <span key={m} className="block">{m}</span>)}
+        </span>
+      )}
+    </span>
+  );
+}
 
 function Segmented({ value, options, onChange, compact }: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; compact?: boolean }) {
   return (
