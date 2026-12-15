@@ -931,6 +931,9 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
                             <span className="text-sky-800">
                               {PREPARATION_LABELS[u.preparation]}: {formatAmount(u.dose_amount)} {u.dose_unit} x{formatAmount(u.doses_per)}/{u.period}
                             </span>
+                            {info.status !== 'unknown' && (
+                              <span className="text-gray-500">~{formatAmount(Math.round(info.remaining * 10) / 10)} {u.dose_unit} left</span>
+                            )}
                             <StatusChip info={info} />
                           </button>
                         );

@@ -11,6 +11,7 @@
     "reset-db": "supabase db reset",
     "snapshot-db": "supabase db dump --local --data-only --schema herbal -f supabase/migrations/008_current_data_snapshot.sql",
     "sync-images": "bash scripts/sync-images-to-prod.sh",
+    "sync-inventory": "node scripts/inventory-sync/sync.mjs",
     "ingest": "ts-node scripts/ingest-secondary-actions.ts",
     "gen-thumbnails": "ts-node scripts/generate-thumbnails.ts",
     "build": "./node_modules/.bin/next build",
