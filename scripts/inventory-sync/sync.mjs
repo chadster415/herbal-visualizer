@@ -17,7 +17,8 @@
 //
 // Env: .env.prod and .env.local (NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY),
 //      INVENTORY_SYNC_EMAIL in .env.local (the account that owns the inventory).
-// Herb matching misses can be fixed in herb-aliases.json: { "<Obsidian herb name>": <herb_id> }.
+// Herb matching misses can be fixed in herb-aliases.json: { "<Obsidian herb name>": "<DB common_name>" },
+// or null to skip that herb on purpose. Names, not ids: local and prod herb ids can differ.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,6 +37,7 @@ const DRY = process.argv.includes('--dry-run');
 const VERBOSE = process.argv.includes('--verbose');
 const ALLOW_DELETES = process.argv.includes('--allow-deletes');
 const MAX_DELETES = 15;
+const SKIP = Symbol('skip'); // herb-aliases.json value null
 
 // ─── env / clients ───────────────────────────────────────────────────────────
 
@@ -133,15 +135,29 @@ const norm = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a
 
 function buildHerbMatcher(herbs, inUse) {
   const aliases = fs.existsSync(ALIASES_FILE) ? JSON.parse(fs.readFileSync(ALIASES_FILE, 'utf8')) : {};
-  const byLatin = new Map(), byCommon = new Map();
+  const byLatin = new Map(), byCommon = new Map(), byPart = new Map();
   const add = (map, k, h) => { if (!k) return; const a = map.get(k) ?? []; a.push(h); map.set(k, a); };
-  for (const h of herbs) { add(byLatin, norm(h.latin_name), h); add(byCommon, norm(h.common_name), h); }
+  for (const h of herbs) {
+    add(byLatin, norm(h.latin_name), h);
+    add(byCommon, norm(h.common_name), h);
+    // "Jujube / Chinese Red Date" can match "Jujube" or "Chinese Red Date", but only as a last resort
+    const parts = String(h.common_name ?? '').split(' / ');
+    if (parts.length > 1) for (const n of parts) add(byPart, norm(n), h);
+  }
   // duplicate herb rows (two "Rose", two "Elder"): prefer the one already in your inventory, then the oldest
   const best = (hits) => [...hits].sort((a, b) => (inUse.get(b.id) ?? 0) - (inUse.get(a.id) ?? 0) || a.id - b.id)[0].id;
   const herbNotes = new Map();
 
   return (name) => {
-    if (aliases[name] != null) return aliases[name];
+    // aliases map an Obsidian name to a DB common_name (null = skip on purpose)
+    if (name in aliases) {
+      if (aliases[name] === null) return SKIP;
+      const hits = byCommon.get(norm(aliases[name]));
+      if (hits?.length) return best(hits);
+      console.log(`  ! alias "${name}" -> "${aliases[name]}": no herb with that name in this DB`);
+      return null;
+    }
+    // 1. exact full common name
     const exact = byCommon.get(norm(name));
     if (exact?.length) return best(exact);
     if (!herbNotes.has(name)) {
@@ -150,6 +166,7 @@ function buildHerbMatcher(herbs, inUse) {
     }
     const fm = herbNotes.get(name);
     const names = [fm.Name, ...(Array.isArray(fm.aliases) ? fm.aliases : [])].map(norm).filter(Boolean);
+    // 2. Latin name from the Obsidian herb note
     const latin = typeof fm['Latin Name'] === 'string' && !missing(fm['Latin Name']) ? norm(fm['Latin Name']) : null;
     if (latin) {
       const hits = byLatin.get(latin) ?? [];
@@ -157,7 +174,10 @@ function buildHerbMatcher(herbs, inUse) {
       if (named.length) return best(named);
       if (hits.length) return best(hits);
     }
+    // 3. the herb note's Name / aliases as full common names
     for (const n of names) { const hits = byCommon.get(n); if (hits?.length) return best(hits); }
+    // 4. half of a slash name
+    for (const n of [norm(name), ...names]) { const hits = byPart.get(n); if (hits?.length) return best(hits); }
     return null;
   };
 }
@@ -178,6 +198,7 @@ function readVault(matchHerb, herbName) {
     for (const l of links) { const id = matchHerb(l); distinct.set(id ?? `?${l}`, { id, link: l }); }
     if (distinct.size > 1) { problems.formulations.push(file); continue; } // formulations are skipped
     const [{ id: herb_id, link }] = distinct.values();
+    if (herb_id === SKIP) continue;
     if (herb_id == null) { const a = problems.unmatched.get(link) ?? []; a.push(file); problems.unmatched.set(link, a); continue; }
 
     const forms = (Array.isArray(fm.Form) ? fm.Form : missing(fm.Form) ? [] : [fm.Form])
@@ -413,9 +434,33 @@ async function copyProdToLocal() {
   await insertAll('user_inventory_usage', usage.map(strip));
 }
 
+// ─── herb id drift check ─────────────────────────────────────────────────────
+// Local and prod herbs should share ids (see migration 540). Warn only; the sync itself
+// resolves herbs by name, so drift can't misfile items, but other things can break.
+
+async function checkHerbDrift() {
+  const cols = 'id, common_name, latin_name';
+  const [l, p] = await Promise.all([fetchAll(local, 'herbs', cols), fetchAll(prod, 'herbs', cols)]);
+  const key = (h) => `${h.common_name}|${h.latin_name ?? ''}`;
+  const prodById = new Map(p.map((h) => [h.id, h]));
+  const localIds = new Set(l.map((h) => h.id));
+  const moved = l.filter((h) => prodById.has(h.id) && key(prodById.get(h.id)) !== key(h));
+  const localOnly = l.filter((h) => !prodById.has(h.id));
+  const prodOnly = p.filter((h) => !localIds.has(h.id));
+  if (!moved.length && !localOnly.length && !prodOnly.length) return;
+
+  const names = (hs) => hs.slice(0, 10).map((h) => `${h.common_name} (${h.id})`).join(', ') + (hs.length > 10 ? ', …' : '');
+  console.log('\n⚠ Herb ids differ between local and prod:');
+  if (moved.length) console.log(`  ${moved.length} ids hold a different herb locally: ${names(moved)}`);
+  if (localOnly.length) console.log(`  ${localOnly.length} only in local (migration not run in prod yet?): ${names(localOnly)}`);
+  if (prodOnly.length) console.log(`  ${prodOnly.length} only in prod (migration not run locally yet?): ${names(prodOnly)}`);
+  if (moved.length) console.log('  Realign with a targeted renumber like migration 540.');
+}
+
 // ─── main ────────────────────────────────────────────────────────────────────
 
 if (DRY) console.log('DRY RUN: nothing will be written');
+await checkHerbDrift();
 await syncObsidianToProd();
 await copyProdToLocal();
 console.log(DRY ? '\nDry run complete.' : '\n✓ Inventory synced.');
