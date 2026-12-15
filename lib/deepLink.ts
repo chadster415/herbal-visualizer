@@ -1,4 +1,4 @@
-type ViewMode = 'herb' | 'action' | 'system' | 'soul_condition' | 'pairings' | 'class_notes' | 'inventory';
+type ViewMode = 'herb' | 'action' | 'system' | 'soul_condition' | 'pairings' | 'class_notes' | 'inventory' | 'tea';
 type OpenTool = 'formula-builder' | 'dosing-calculator' | 'double-extraction' | 'menstruum-calculator';
 
 export interface NavLinkState {
@@ -27,7 +27,7 @@ function toNum(val: string | null): number | null {
 }
 
 const VALID_VIEWS = new Set<ViewMode>([
-  'herb', 'action', 'system', 'soul_condition', 'pairings', 'class_notes', 'inventory',
+  'herb', 'action', 'system', 'soul_condition', 'pairings', 'class_notes', 'inventory', 'tea',
 ]);
 
 const NULL_NAV: Omit<NavLinkState, 'viewMode' | 'classQuizOpen' | 'openQuizClass' | 'energeticsQuizOpen' | 'flowerEssenceQuizOpen'> = {

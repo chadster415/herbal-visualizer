@@ -18,6 +18,10 @@ Recipes live under body systems and can reference herbs in the database. They ap
 | `herbal.recipe_herbs` | Herb ingredients (quantity, sort_order, optional herb_id) |
 | `herbal.recipe_images` | One image per recipe (S3 key) |
 | `herbal.recipe_primary_actions` | Many-to-many: recipe ↔ primary_action (drives By Action display) |
+| `herbal.recipe_disorders` | Many-to-many: recipe ↔ disorder (drives the Tea Builder's disorder matches) |
+| `herbal.recipe_seasons` | recipe ↔ season (`spring`/`summer`/`autumn`/`winter`; drives the Tea Builder's season matches) |
+
+**Tea recipes:** always tag disorders and seasons too (skip a season when the recipe is year-round). Use the permanent helper `herbal.add_tea_recipe(p_source, p_name, p_description, p_prep_label, p_instructions, p_taste, p_actions, p_sort, p_systems, p_seasons, p_disorders, p_herbs)` (created in 535); it does all the inserts and skips recipes that already exist for that source. **Never write the word "into" in recipe text** ("strain into a mug", "cut into strips"): Supabase Studio's "Run and enable RLS" scanner reads `... into a ...` as `SELECT INTO a`, appends `ALTER TABLE a ENABLE ROW LEVEL SECURITY`, and the whole migration fails with `relation "a" does not exist`. Reword ("strain and pour", "slice thinly"), and avoid `SELECT ... INTO` / `RETURNING ... INTO` in new SQL. Ingredients that are not herb rows (star anise, rooibos, dried apple) go in as `herb_name_override`.
 
 ---
 
@@ -179,3 +183,7 @@ After running the migration, navigate to the Body System → Recipes tab in the 
 | 303 | Digestive Tonic | Digestive | Dandelion, Fennel, Ginger, Peppermint, Spearmint |
 
 All from: *Healing Herbal Teas* by Sarah Farr
+
+| 534 | 12 everyday teas (Sweet & Spicy Adaptogenic Chai, Green Goddess, Keep Calm, Elemental Boost, Gut Check, Hibiscus Rose High-C, Cinnamon Apple Mock-Digestif, Land of the Faeries, Rose Red, Herbal Earl Grey, Lavender Grey, Lemon Surprise) | various | source: *Tea Blending 101 Mini Course by Herbal Academy* |
+| 535 | 12 monthly teas (Immune-Boosting Chai, Uplift, Bitter Tonic, Herbal Nourishment Tonic, Happy Heart, Honeysuckle Iced, Strawberry Basil, Hibiscus Herbal Cooler, Brain Boost Tonic, Cumin Coriander & Fennel, High-C Immune Boosting, Holiday Stress Less) | various | source: *Herbal Teas Throughout the Seasons by Herbal Academy*; Dec-Feb winter, Mar-May spring, Jun-Aug summer, Sep-Nov autumn; month noted at the start of each description |
+| 536 | remaining 97 teas of *Healing Herbal Teas* (tonics, chai variants, remedial teas, Seasonal Teas chapter) | various | same source as 291/301-303; generated from verified OCR (re-OCR at 300 dpi with tesseract, unclear lines checked on page crops); seasonal chapter sections map to recipe_seasons |

@@ -1,0 +1,1193 @@
+'use client';
+
+// Tea Builder: build herbal tea blends by body system, disorder or season, tuned to a
+// constitution (tissue states) and how tasty the tea should be, using the ABCs method
+// from Herbal Academy's Tea Blending 101. Engine: lib/tea-builder.ts.
+// Data: herb_tea_profiles, herb_tea_substitutes, recipe_disorders, recipe_seasons (532-534),
+// user_tea_blends for saved blends, user_inventory_items (dried) for stock.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { fetchAllRows, isItemInStock, normalizeItem, ITEM_COLUMNS, type ItemRow } from '@/lib/inventory';
+import { fmt } from '@/lib/tea-dosing';
+import {
+  ROLES, ROLE_INFO, SEASONS, SEASON_INFO,
+  alternativesForRole, batchGrams, blendEnergetics, blendPalatability, buildBlend, describeTilt,
+  ADDITIVE_KIND_LABEL, SIX_TASTES, TASTE_INFO, additivePool, blendTasteProfile, missingTastes, suggestAdditives,
+  flavorPool, gramsToTsp, herbDensity, makeItem, preparationFor, rescaleItem, safetyNotes,
+  scoreCandidates, targetPalatability, toParts,
+  type BlendItem, type BlendRole, type BuilderInput, type Candidate, type Constitution,
+  type AdditiveKind, type DisorderLinks, type Goal, type Taste, type Season, type Suitability, type TeaHerb,
+} from '@/lib/tea-builder';
+import {
+  ArrowPathIcon, BookmarkIcon, CheckCircleIcon, ChevronRightIcon, ExclamationTriangleIcon, PlusIcon, TrashIcon, XMarkIcon,
+} from '@heroicons/react/24/outline';
+
+interface Props {
+  isLoggedIn: boolean;
+  onHerbClick: (herbId: number) => void;
+  onRecipeClick: (recipeId: number, bodySystemId: number) => void;
+}
+
+interface SystemRow { id: number; name: string }
+interface DisorderRow { id: number; name: string; body_system_id: number }
+interface SubstituteRow { herb_id: number; substitute_herb_id: number | null; substitute_name: string | null; note: string | null; is_primary: boolean; sort_order: number }
+interface RecipeRow {
+  id: number;
+  name: string;
+  description: string | null;
+  taste: string | null;
+  source: string | null;
+  recipe_herbs: { herb_id: number | null; herb_name_override: string | null; quantity: string | null; sort_order: number; herbs: { common_name: string; latin_name: string | null; synonyms: string[] | null } | null }[];
+  recipe_body_systems: { body_system_id: number }[];
+  recipe_disorders: { disorder_id: number }[];
+  recipe_seasons: { season: Season }[];
+}
+interface SavedBlend {
+  id: number;
+  name: string;
+  goal: string;
+  params: Record<string, unknown>;
+  herbs: { herb_id: number; name: string; role: BlendRole; grams_per_cup: number }[];
+  instructions: string;
+  tasting_notes: string;
+  updated_at: string;
+}
+
+const TASTE_LABELS: Record<number, string> = {
+  1: 'Medicine first',
+  2: 'Mostly medicine',
+  3: 'Balanced',
+  4: 'Tasty',
+  5: 'Delicious',
+};
+
+const ROLE_HELP: Record<BlendRole, string> = {
+  activate: 'A direct, noticeable effect you can feel soon after drinking: aromatics, carminatives, circulatory stimulants, relaxing nervines, antispasmodics. Often carries the flavor too.',
+  build: 'Nourishes, tones and strengthens over weeks: adaptogens, nutritives, tonics for a body system. The long-term foundation, often the largest share.',
+  cleanse: 'Opens the routes of elimination (kidneys, bowels, skin, lungs, lymph): alteratives, diuretics, diaphoretics, expectorants.',
+  support: 'Maintains the tissues you are targeting, usually an herb with an affinity for that organ: demulcents, astringents, antimicrobials, organ tonics.',
+  flavor: 'Mainly there for taste, aroma or color, in a small amount. Safe to drop or swap freely.',
+};
+
+const CARD ='bg-white/90 dark:bg-gray-800/90 rounded-xl border border-green-200 dark:border-gray-700 shadow-sm';
+const LABEL = 'text-[10px] font-bold tracking-widest text-gray-500 dark:text-gray-400 uppercase';
+
+export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props) {
+  // ─── Reference data ────────────────────────────────────────────────────────
+  const [herbs, setHerbs] = useState<TeaHerb[]>([]);
+  const [systems, setSystems] = useState<SystemRow[]>([]);
+  const [disorders, setDisorders] = useState<DisorderRow[]>([]);
+  const [substitutes, setSubstitutes] = useState<SubstituteRow[]>([]);
+  const [recipes, setRecipes] = useState<RecipeRow[]>([]);
+  const [stock, setStock] = useState<Set<number>>(new Set());
+  const [savedBlends, setSavedBlends] = useState<SavedBlend[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // ─── Inputs ────────────────────────────────────────────────────────────────
+  const [goal, setGoal] = useState<Goal>('system');
+  const [systemId, setSystemId] = useState<number | null>(null);
+  const [disorderId, setDisorderId] = useState<number | null>(null);
+  const [disorderQuery, setDisorderQuery] = useState('');
+  const [season, setSeason] = useState<Season | null>(null);
+  const [constitution, setConstitution] = useState<Constitution>({ temp: null, moisture: null, tone: null });
+  const [taste, setTaste] = useState(3);
+  const [stockOnly, setStockOnly] = useState(false);
+  const [disorderLinks, setDisorderLinks] = useState<DisorderLinks | null>(null);
+
+  // ─── Blend ─────────────────────────────────────────────────────────────────
+  const [items, setItems] = useState<BlendItem[]>([]);
+  const [edited, setEdited] = useState(false);
+  const [cupsPerDay, setCupsPerDay] = useState(3);
+  const [batchDays, setBatchDays] = useState(30);
+  const [swapIndex, setSwapIndex] = useState<number | null>(null);
+  const [showAllRecipes, setShowAllRecipes] = useState(false);
+  const [recipeQuery, setRecipeQuery] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
+  const [addQuery, setAddQuery] = useState('');
+  const [blendName, setBlendName] = useState('');
+  const [tastingNotes, setTastingNotes] = useState('');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [loadedBlendId, setLoadedBlendId] = useState<number | null>(null);
+
+  // ─── Load reference data ───────────────────────────────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [profilesRes, actionRows, systemsRes, disordersRes, subsRes, recipesRes] = await Promise.all([
+          supabase.from('herb_tea_profiles').select(
+            'herb_id, tea_suitability, palatability, palatability_inferred, flavor_notes, aroma, color, seasons, tea_note, tastes, additive_kind, herbs ( id, common_name, latin_name, pinyin_name, synonyms, plant_part, temperature, moisture, tone, contraindications )',
+          ),
+          fetchAllRows<{ herb_id: number; body_system_id: number; primary_actions: { name: string } | null }>(
+            'herb_primary_actions', 'id, herb_id, body_system_id, primary_actions ( name )',
+          ),
+          supabase.from('body_systems').select('id, name').order('name'),
+          supabase.from('disorders').select('id, name, body_system_id').eq('is_case_study', false).order('name'),
+          supabase.from('herb_tea_substitutes').select('herb_id, substitute_herb_id, substitute_name, note, is_primary, sort_order').order('sort_order'),
+          supabase.from('recipes').select(`
+            id, name, description, taste, source,
+            recipe_herbs ( herb_id, herb_name_override, quantity, sort_order, herbs ( common_name, latin_name, synonyms ) ),
+            recipe_body_systems ( body_system_id ),
+            recipe_disorders ( disorder_id ),
+            recipe_seasons ( season )
+          `).order('sort_order'),
+        ]);
+        const err = profilesRes.error ?? systemsRes.error ?? disordersRes.error ?? subsRes.error ?? recipesRes.error;
+        if (err) throw new Error(err.message);
+
+        const actionsByHerb = new Map<number, { name: string; systemId: number }[]>();
+        for (const r of actionRows) {
+          if (!r.primary_actions) continue;
+          const list = actionsByHerb.get(r.herb_id) ?? [];
+          list.push({ name: r.primary_actions.name, systemId: r.body_system_id });
+          actionsByHerb.set(r.herb_id, list);
+        }
+        const teaHerbs: TeaHerb[] = (profilesRes.data ?? [])
+          .filter((p: any) => p.herbs)
+          .map((p: any) => ({
+            id: p.herb_id,
+            name: p.herbs.common_name + (p.herbs.plant_part ? ` (${p.herbs.plant_part.toLowerCase()})` : ''),
+            latin: p.herbs.latin_name,
+            aliases: [...(p.herbs.synonyms ?? []), ...(p.herbs.pinyin_name ? [p.herbs.pinyin_name] : [])],
+            part: p.herbs.plant_part,
+            temperature: p.herbs.temperature,
+            moisture: p.herbs.moisture,
+            tone: p.herbs.tone,
+            contraindications: p.herbs.contraindications,
+            suitability: p.tea_suitability as Suitability,
+            palatability: p.palatability,
+            palatabilityInferred: p.palatability_inferred,
+            flavors: p.flavor_notes ?? [],
+            aroma: p.aroma ?? [],
+            color: p.color,
+            seasons: p.seasons ?? [],
+            teaNote: p.tea_note,
+            tastes: (p.tastes ?? []) as Taste[],
+            additiveKind: (p.additive_kind ?? null) as AdditiveKind | null,
+            actions: actionsByHerb.get(p.herb_id) ?? [],
+          }));
+        if (cancelled) return;
+        setHerbs(teaHerbs);
+        setSystems((systemsRes.data ?? []).filter((s: SystemRow) => s.name !== 'All'));
+        setDisorders(disordersRes.data ?? []);
+        setSubstitutes(subsRes.data ?? []);
+        setRecipes((recipesRes.data ?? []) as unknown as RecipeRow[]);
+      } catch (e) {
+        if (!cancelled) setLoadError(e instanceof Error ? e.message : 'Could not load tea data');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Stock (dried herbs only) and saved blends follow the login.
+  useEffect(() => {
+    if (!isLoggedIn) { setStock(new Set()); setSavedBlends([]); setStockOnly(false); return; }
+    (async () => {
+      const { data } = await supabase.from('user_inventory_items').select(ITEM_COLUMNS).eq('preparation', 'dried');
+      const ids = new Set<number>();
+      for (const r of (data ?? []) as unknown as ItemRow[]) {
+        const item = normalizeItem(r);
+        if (isItemInStock(item)) ids.add(item.herb_id);
+      }
+      setStock(ids);
+      await refreshSaved();
+    })().catch(() => {});
+  }, [isLoggedIn]);
+
+  async function refreshSaved() {
+    const { data } = await supabase.from('user_tea_blends').select('id, name, goal, params, herbs, instructions, tasting_notes, updated_at').order('updated_at', { ascending: false });
+    setSavedBlends((data ?? []) as SavedBlend[]);
+  }
+
+  // Disorder links load on demand.
+  useEffect(() => {
+    if (goal !== 'disorder' || disorderId == null) { setDisorderLinks(null); return; }
+    const d = disorders.find((x) => x.id === disorderId);
+    if (!d) return;
+    let cancelled = false;
+    (async () => {
+      const [dah, dsr, dp, dai] = await Promise.all([
+        supabase.from('disorder_action_herbs').select('herb_id, primary_actions ( name )').eq('disorder_id', disorderId),
+        supabase.from('disorder_specific_remedies').select('herb_id').eq('disorder_id', disorderId),
+        supabase.from('disorder_prescriptions').select('prescription_herbs ( herb_id )').eq('disorder_id', disorderId),
+        supabase.from('disorder_actions_indicated').select('primary_actions ( name )').eq('disorder_id', disorderId),
+      ]);
+      if (cancelled) return;
+      const actionHerbs = new Map<number, string[]>();
+      for (const r of (dah.data ?? []) as any[]) {
+        if (!r.primary_actions?.name) continue;
+        actionHerbs.set(r.herb_id, [...(actionHerbs.get(r.herb_id) ?? []), r.primary_actions.name]);
+      }
+      setDisorderLinks({
+        disorderId: d.id,
+        systemId: d.body_system_id,
+        actionHerbs,
+        specificRemedies: new Set(((dsr.data ?? []) as any[]).map((r) => r.herb_id).filter(Boolean)),
+        prescriptionHerbs: new Set(((dp.data ?? []) as any[]).flatMap((p) => (p.prescription_herbs ?? []).map((ph: any) => ph.herb_id)).filter(Boolean)),
+        actionsIndicated: ((dai.data ?? []) as any[]).map((r) => r.primary_actions?.name).filter(Boolean),
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [goal, disorderId, disorders]);
+
+  // ─── Derived ───────────────────────────────────────────────────────────────
+  const herbById = useMemo(() => new Map(herbs.map((h) => [h.id, h])), [herbs]);
+  const systemName = useMemo(() => new Map(systems.map((s) => [s.id, s.name])), [systems]);
+
+  // Parent systems include their "X - Sub" children (Respiratory, Reproductive).
+  const topSystems = useMemo(() => systems.filter((s) => !s.name.includes(' - ')), [systems]);
+  const expandedSystemIds = useMemo(() => {
+    if (systemId == null) return [];
+    const name = systemName.get(systemId);
+    if (!name) return [systemId];
+    return [systemId, ...systems.filter((s) => s.name.startsWith(`${name} - `)).map((s) => s.id)];
+  }, [systemId, systems, systemName]);
+
+  const ready = goal === 'system'
+    ? systemId != null
+    : goal === 'disorder' ? disorderLinks != null && disorderLinks.disorderId === disorderId : season != null;
+  const keyFor = (g: Goal, sys: number | null, dis: number | null, sea: Season | null, c: Constitution, t: number) =>
+    JSON.stringify([g, g === 'system' ? sys : null, g === 'disorder' ? dis : null, sea, c.temp, c.moisture, c.tone, t]);
+  const inputKey = keyFor(goal, systemId, disorderId, season, constitution, taste);
+
+  const input: BuilderInput = useMemo(() => ({
+    goal,
+    systemIds: expandedSystemIds,
+    disorder: disorderLinks,
+    season,
+    constitution,
+    taste,
+    stockOnly: stockOnly && isLoggedIn,
+    stock,
+  }), [goal, expandedSystemIds, disorderLinks, season, constitution, taste, stockOnly, isLoggedIn, stock]);
+
+  const candidates = useMemo(() => (ready ? scoreCandidates(herbs, input, { includeTincture: true }) : []), [ready, herbs, input]);
+  const teaCandidates = useMemo(() => candidates.filter((c) => c.herb.suitability !== 'tincture_better'), [candidates]);
+  const tinctureSuggestions = useMemo(() => candidates.filter((c) => c.herb.suitability === 'tincture_better').slice(0, 4), [candidates]);
+  const flavorCands = useMemo(() => flavorPool(herbs, input), [herbs, input]);
+  const additiveCands = useMemo(() => additivePool(herbs, input, candidates), [herbs, input, candidates]);
+
+  // A saved blend being restored: applied once the inputs it was saved with are in place.
+  const pendingRestore = useRef<{ key: string; items: BlendItem[] } | null>(null);
+
+  // Rebuild the blend whenever the inputs change.
+  useEffect(() => {
+    const pending = pendingRestore.current;
+    if (pending) {
+      if (pending.key !== inputKey || !ready) return; // still waiting for inputs / disorder links
+      pendingRestore.current = null;
+      setItems(pending.items);
+      setSwapIndex(null);
+      return;
+    }
+    if (!ready) { setItems([]); return; }
+    setItems(buildBlend(teaCandidates, input, cupsPerDay, flavorCands, additiveCands));
+    setEdited(false);
+    setLoadedBlendId(null);
+    setSaveState('idle');
+    setSwapIndex(null);
+    // cupsPerDay intentionally left out: changing cups keeps the blend and only rescales the day totals
+  }, [ready, teaCandidates, input, flavorCands, additiveCands, inputKey]);
+
+  const regenerate = () => {
+    setItems(buildBlend(teaCandidates, input, cupsPerDay, flavorCands, additiveCands));
+    setEdited(false);
+    setLoadedBlendId(null);
+    setSwapIndex(null);
+  };
+
+  const scoredRecipes = useMemo(() => {
+    return recipes
+      .map((r) => {
+        let match = 0;
+        const why: string[] = [];
+        const rs = new Set(r.recipe_body_systems.map((b) => b.body_system_id));
+        if (goal === 'system' && expandedSystemIds.some((id) => rs.has(id))) { match += 2; why.push(systemName.get(systemId!) ?? 'system'); }
+        if (goal === 'disorder' && disorderLinks) {
+          if (r.recipe_disorders.some((d) => d.disorder_id === disorderLinks.disorderId)) { match += 3; why.push('this disorder'); }
+          else if (rs.has(disorderLinks.systemId)) { match += 1; why.push(systemName.get(disorderLinks.systemId) ?? 'system'); }
+        }
+        if (season && r.recipe_seasons.some((s) => s.season === season)) { match += goal === 'season' ? 2 : 1; why.push(SEASON_INFO[season].label); }
+        const linked = r.recipe_herbs.filter((h) => h.herb_id != null);
+        const have = linked.filter((h) => stock.has(h.herb_id!)).length;
+        // Stock counts only real herb rows, not water, milk, sweeteners or other name-only ingredients
+        return { recipe: r, match, why, have, total: linked.length };
+      })
+      .sort((a, b) => b.match - a.match || b.have / (b.total || 1) - a.have / (a.total || 1));
+  }, [ready, recipes, goal, expandedSystemIds, disorderLinks, season, stock, systemId, systemName]);
+  const matchingRecipes = useMemo(() => scoredRecipes.filter((x) => x.match > 0), [scoredRecipes]);
+
+  // Keyword / herb search across ALL recipes: every word must appear somewhere in the recipe's name, description,
+  // taste, source or herbs. Recipes that match the goal/season come first; the rest are flagged as outside the filter.
+  const filteredRecipes = useMemo(() => {
+    const words = recipeQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return matchingRecipes;
+    return scoredRecipes.filter(({ recipe: r }) => {
+      const hay = [
+        r.name, r.description, r.taste, r.source,
+        ...r.recipe_herbs.flatMap((h) => [h.herbs?.common_name, h.herbs?.latin_name, ...(h.herbs?.synonyms ?? []), h.herb_name_override]),
+      ].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [matchingRecipes, scoredRecipes, recipeQuery]);
+  const outsideCount = filteredRecipes.filter((x) => x.match === 0).length;
+  // The user's saved blends also answer the search: by name, notes, instructions or any herb (common, Latin or synonym)
+  const matchingBlends = useMemo(() => {
+    const words = recipeQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length || !isLoggedIn) return [];
+    return savedBlends.filter((b) => {
+      const hay = [
+        b.name, b.tasting_notes, b.instructions,
+        ...b.herbs.flatMap((h) => {
+          const herb = herbById.get(h.herb_id);
+          return [h.name, herb?.latin, ...(herb?.aliases ?? [])];
+        }),
+      ].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [recipeQuery, isLoggedIn, savedBlends, herbById]);
+
+  const parts = items.length ? toParts(items) : [];
+  const gramsPerCupTotal = items.reduce((s, i) => s + i.gramsPerCup, 0);
+  const palatability = blendPalatability(items);
+  const wantPal = targetPalatability(taste);
+  const tilt = describeTilt(blendEnergetics(items));
+  const prep = preparationFor(items);
+  const notes = safetyNotes(items);
+  const aromas = [...new Set(items.flatMap((i) => i.herb.aroma))];
+  const colors = [...new Set(items.map((i) => i.herb.color).filter(Boolean))] as string[];
+  const tspTotal = items.reduce((s, i) => s + gramsToTsp(i.gramsPerCup, herbDensity(i.herb)), 0);
+  const tasteProfile = blendTasteProfile(items);
+  const tastesMissing = missingTastes(tasteProfile);
+  const tastesPresent = SIX_TASTES.length - tastesMissing.length;
+  const tasteSuggestions = suggestAdditives(additiveCands, items, input, tastesMissing, 8);
+  const colorAccents = useMemo(() => {
+    if (taste < 4 || !items.length) return [];
+    if (items.some((i) => i.herb.color && !['green', 'brown', 'white'].includes(i.herb.color))) return [];
+    const inBlend = new Set(items.map((i) => i.herb.id));
+    return teaCandidates
+      .concat(flavorCands)
+      .filter((c) => !inBlend.has(c.herb.id) && c.herb.color && ['pink', 'red', 'purple', 'yellow', 'orange', 'blue'].includes(c.herb.color) && c.herb.palatability >= 3)
+      .filter((c, i, arr) => arr.findIndex((x) => x.herb.id === c.herb.id) === i)
+      .sort((a, b) => Number(b.inStock) - Number(a.inStock) || b.score - a.score)
+      .slice(0, 4);
+  }, [taste, items, teaCandidates, flavorCands]);
+
+  // ─── Editing ───────────────────────────────────────────────────────────────
+  const updateItems = (next: BlendItem[]) => { setItems(next); setEdited(true); setSaveState('idle'); };
+
+  const candidateFor = (herbId: number): Candidate | { herb: TeaHerb; inStock: boolean } | null => {
+    const c = candidates.find((x) => x.herb.id === herbId) ?? flavorCands.find((x) => x.herb.id === herbId) ?? additiveCands.find((x) => x.herb.id === herbId);
+    if (c) return c;
+    const h = herbById.get(herbId);
+    return h ? { herb: h, inStock: stock.has(h.id) } : null;
+  };
+
+  const swapTo = (index: number, herbId: number) => {
+    const c = candidateFor(herbId);
+    if (!c) return;
+    const old = items[index];
+    const next = makeItem(c, old.role, index, cupsPerDay);
+    updateItems(items.map((it, i) => (i === index ? { ...next, gramsPerCup: old.gramsPerCup } : it)));
+    setSwapIndex(null);
+  };
+
+  const addHerb = (herbId: number, role: BlendRole) => {
+    const c = candidateFor(herbId);
+    if (!c) return;
+    updateItems([...items, makeItem(c, role, items.length, cupsPerDay)]);
+    setAddOpen(false);
+    setAddQuery('');
+  };
+
+  const substitutesFor = (herbId: number): { id: number | null; name: string; inStock: boolean; note: string | null }[] =>
+    substitutes
+      .filter((s) => s.herb_id === herbId)
+      .map((s) => {
+        const h = s.substitute_herb_id ? herbById.get(s.substitute_herb_id) : null;
+        return { id: s.substitute_herb_id, name: h?.name ?? s.substitute_name ?? '?', inStock: s.substitute_herb_id ? stock.has(s.substitute_herb_id) : false, note: s.note };
+      });
+
+  // ─── Saving ────────────────────────────────────────────────────────────────
+  const goalText = goal === 'system'
+    ? `Support the ${systemName.get(systemId ?? -1) ?? ''} system`
+    : goal === 'disorder'
+      ? disorders.find((d) => d.id === disorderId)?.name ?? ''
+      : season ? `${SEASON_INFO[season].label} blend` : '';
+
+  const saveBlend = async () => {
+    if (!items.length) return;
+    setSaveState('saving');
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setSaveState('error'); return; }
+    const row = {
+      user_id: user.id,
+      name: blendName.trim() || goalText || 'My tea blend',
+      goal: goalText,
+      params: { goal, systemId, disorderId, season, constitution, taste, cupsPerDay },
+      herbs: items.map((i) => ({ herb_id: i.herb.id, name: i.herb.name, role: i.role, grams_per_cup: i.gramsPerCup })),
+      instructions: [prep.method, ...prep.steps].join('\n'),
+      tasting_notes: tastingNotes,
+      updated_at: new Date().toISOString(),
+    };
+    const res = loadedBlendId
+      ? await supabase.from('user_tea_blends').update(row).eq('id', loadedBlendId).select('id').single()
+      : await supabase.from('user_tea_blends').insert(row).select('id').single();
+    if (res.error) { setSaveState('error'); return; }
+    setLoadedBlendId(res.data.id);
+    setSaveState('saved');
+    await refreshSaved();
+  };
+
+  const loadBlend = (b: SavedBlend) => {
+    const p = b.params as { goal?: Goal; systemId?: number | null; disorderId?: number | null; season?: Season | null; constitution?: Constitution; taste?: number; cupsPerDay?: number };
+    const g = p.goal ?? goal;
+    const c = p.constitution ?? constitution;
+    const t = p.taste ?? taste;
+    const restored: BlendItem[] = b.herbs
+      .map((h) => {
+        const herb = herbById.get(h.herb_id);
+        return herb ? { ...makeItem({ herb, inStock: stock.has(herb.id) }, h.role, 0, p.cupsPerDay ?? 3), gramsPerCup: h.grams_per_cup } : null;
+      })
+      .filter((x): x is BlendItem => !!x);
+    const key = keyFor(g, p.systemId ?? null, p.disorderId ?? null, p.season ?? null, c, t);
+
+    setGoal(g);
+    setSystemId(p.systemId ?? null);
+    setDisorderId(p.disorderId ?? null);
+    setDisorderQuery(disorders.find((d) => d.id === p.disorderId)?.name ?? '');
+    setSeason(p.season ?? null);
+    setConstitution(c);
+    setTaste(t);
+    if (p.cupsPerDay) setCupsPerDay(p.cupsPerDay);
+    if (key === inputKey && ready) {
+      setItems(restored); // inputs unchanged, so the rebuild effect won't fire
+    } else {
+      pendingRestore.current = { key, items: restored };
+    }
+    setEdited(true);
+    setBlendName(b.name);
+    setTastingNotes(b.tasting_notes);
+    setLoadedBlendId(b.id);
+    setSaveState('idle');
+  };
+
+  const deleteBlend = async (id: number) => {
+    if (!window.confirm('Delete this saved blend?')) return;
+    await supabase.from('user_tea_blends').delete().eq('id', id);
+    if (loadedBlendId === id) setLoadedBlendId(null);
+    await refreshSaved();
+  };
+
+  // ─── Render ────────────────────────────────────────────────────────────────
+  if (loading) return <div className="text-center py-12 text-gray-400">Loading tea herbs…</div>;
+  if (loadError) return <div className="text-center py-12 text-red-600">{loadError}</div>;
+
+  const filteredDisorders = disorderQuery.trim()
+    ? disorders.filter((d) => d.name.toLowerCase().includes(disorderQuery.trim().toLowerCase()))
+    : disorders;
+  const addPool = (addQuery.trim()
+    ? herbs.filter((h) => {
+        if (h.suitability !== 'tea' && h.suitability !== 'tea_limited') return false;
+        const q = addQuery.trim().toLowerCase();
+        return [h.name, h.latin, ...(h.aliases ?? [])].some((t) => t.toLowerCase().includes(q));
+      })
+    : teaCandidates.map((c) => c.herb)
+  ).filter((h) => !items.some((i) => i.herb.id === h.id)).slice(0, 12);
+
+  // One herb in the Add panel: name, stock tick, taste dots, then a button per role (+ = Flavor).
+  const renderAddChip = (h: TeaHerb, additive = false) => {
+    const fills = additive ? h.tastes.filter((t) => tastesMissing.includes(t)) : [];
+    return (
+      <span
+        key={h.id}
+        title={h.tastes.length ? `Tastes: ${h.tastes.join(', ')}${fills.length ? ` (adds ${fills.join(', ')})` : ''}` : undefined}
+        className={`inline-flex items-center rounded-full border text-sm overflow-hidden bg-white dark:bg-gray-800 ${fills.length ? 'border-amber-400 ring-1 ring-amber-300 dark:border-amber-600' : 'border-green-200 dark:border-gray-600'}`}
+      >
+        <span className="px-2 py-0.5 text-gray-700 dark:text-gray-200 inline-flex items-center gap-1">
+          {h.name}
+          {stock.has(h.id) && <CheckCircleIcon className="inline w-3.5 h-3.5 text-green-600" />}
+          {h.tastes.length > 0 && (
+            <span className="inline-flex gap-0.5 ml-0.5" aria-hidden="true">
+              {h.tastes.map((t) => <span key={t} className={`w-1.5 h-1.5 rounded-full ${TASTE_INFO[t].bar}`} />)}
+            </span>
+          )}
+        </span>
+        {(additive ? (['flavor'] as BlendRole[]) : (['activate', 'build', 'cleanse', 'support', 'flavor'] as BlendRole[])).map((r) => (
+          <button key={r} onClick={() => addHerb(h.id, r)} title={`Add as ${ROLE_INFO[r].label}`} className="px-1.5 py-0.5 text-xs text-gray-500 hover:bg-green-100 dark:hover:bg-gray-700 border-l border-green-100 dark:border-gray-700">
+            {ROLE_INFO[r].letter}
+          </button>
+        ))}
+      </span>
+    );
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto">
+      <div className="mb-6">
+        <h2 className="text-3xl font-bold text-green-800 dark:text-green-300">Tea Builder</h2>
+        <p className="text-sm text-gray-600 dark:text-gray-400 mt-1 max-w-3xl">
+          Pick what the tea is for, then tune it to the person and the palate. Blends follow the ABCs formula
+          (Activate, Build, Cleanse, Support) from Herbal Academy&apos;s Tea Blending 101, with doses kept near the low end
+          of each herb&apos;s range because blended herbs work together.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* ─── Controls ─────────────────────────────────────────────────── */}
+        <div className="space-y-4">
+          <section className={`${CARD} p-4`}>
+            <p className={`${LABEL} mb-2`}>What is the tea for?</p>
+            <Segmented
+              value={goal}
+              options={[{ value: 'system', label: 'Body system' }, { value: 'disorder', label: 'Disorder' }, { value: 'season', label: 'Season' }]}
+              onChange={(v) => setGoal(v as Goal)}
+            />
+            {goal === 'system' && (
+              <select
+                value={systemId ?? ''}
+                onChange={(e) => setSystemId(e.target.value ? Number(e.target.value) : null)}
+                className="mt-3 w-full rounded-lg border border-green-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-800 dark:text-gray-200"
+              >
+                <option value="">Choose a body system…</option>
+                {topSystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            )}
+            {goal === 'disorder' && (
+              <div className="mt-3">
+                <input
+                  value={disorderQuery}
+                  onChange={(e) => { setDisorderQuery(e.target.value); setDisorderId(null); }}
+                  placeholder="Search disorders (e.g. insomnia, cough)…"
+                  className="w-full rounded-lg border border-green-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-800 dark:text-gray-200"
+                />
+                {disorderId == null && (
+                  <div className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-gray-100 dark:border-gray-700">
+                    {filteredDisorders.slice(0, 60).map((d) => (
+                      <button
+                        key={d.id}
+                        onClick={() => { setDisorderId(d.id); setDisorderQuery(d.name); }}
+                        className="w-full text-left px-3 py-1.5 text-sm hover:bg-green-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
+                      >
+                        {d.name} <span className="text-xs text-gray-400">{systemName.get(d.body_system_id)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {disorderLinks && disorderLinks.actionsIndicated.length > 0 && (
+                  <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    Actions indicated: {disorderLinks.actionsIndicated.join(', ')}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section className={`${CARD} p-4`}>
+            <p className={`${LABEL} mb-2`}>Season {goal !== 'season' && <span className="normal-case tracking-normal font-normal">(optional)</span>}</p>
+            <div className="grid grid-cols-4 gap-1">
+              {SEASONS.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setSeason(season === s ? null : s)}
+                  className={`px-2 py-1.5 rounded-lg text-sm border transition-colors ${season === s ? 'bg-green-600 text-white border-green-600' : 'bg-white dark:bg-gray-900 text-green-800 dark:text-green-300 border-green-200 dark:border-gray-600 hover:bg-green-50'}`}
+                >
+                  {SEASON_INFO[s].label}
+                </button>
+              ))}
+            </div>
+            {season && <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{SEASON_INFO[season].blurb}</p>}
+          </section>
+
+          <section className={`${CARD} p-4 space-y-3`}>
+            <p className={LABEL}>Constitution (tissue state)</p>
+            <Axis label="Temperature" value={constitution.temp} options={[['hot', 'Hot'], ['cold', 'Cold']]} onChange={(v) => setConstitution({ ...constitution, temp: v as Constitution['temp'] })} />
+            <Axis label="Moisture" value={constitution.moisture} options={[['damp', 'Damp'], ['dry', 'Dry']]} onChange={(v) => setConstitution({ ...constitution, moisture: v as Constitution['moisture'] })} />
+            <Axis label="Tone" value={constitution.tone} options={[['tense', 'Tense'], ['lax', 'Lax']]} onChange={(v) => setConstitution({ ...constitution, tone: v as Constitution['tone'] })} />
+            <p className="text-xs text-gray-500 dark:text-gray-400">Herbs that oppose the state are favored (hot gets cooling, damp gets drying, tense gets relaxing).</p>
+          </section>
+
+          <section className={`${CARD} p-4`}>
+            <div className="flex items-baseline justify-between mb-2">
+              <p className={LABEL}>How tasty?</p>
+              <span className="text-sm font-medium text-green-800 dark:text-green-300">{TASTE_LABELS[taste]}</span>
+            </div>
+            <input type="range" min={1} max={5} step={1} value={taste} onChange={(e) => setTaste(Number(e.target.value))} className="w-full accent-green-600" />
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {taste <= 2 ? 'Effect first; bitter herbs are fine.' : taste >= 4 ? 'Very bitter herbs are left out and a flavor herb is added if needed.' : 'Leans toward pleasant herbs and adds a flavor herb if the blend is flat.'}
+            </p>
+          </section>
+
+          <section className={`${CARD} p-4`}>
+            <p className={`${LABEL} mb-2`}>My stock</p>
+            {isLoggedIn ? (
+              <>
+                <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+                  <input type="checkbox" checked={stockOnly} onChange={(e) => setStockOnly(e.target.checked)} className="accent-green-600" />
+                  Only use herbs I have dried ({stock.size})
+                </label>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Counts dried-herb items in your inventory. In-stock herbs are also favored when this is off.</p>
+              </>
+            ) : (
+              <p className="text-xs text-gray-500 dark:text-gray-400">Log in to see which herbs you have and to save blends.</p>
+            )}
+          </section>
+
+          {isLoggedIn && savedBlends.length > 0 && (
+            <details className={`${CARD} p-4 group`}>
+              <summary className={`${LABEL} cursor-pointer list-none flex items-center justify-between select-none`}>
+                <span>Saved blends ({savedBlends.length})</span>
+                <ChevronRightIcon className="w-4 h-4 transition-transform group-open:rotate-90" />
+              </summary>
+              <ul className="space-y-1 mt-2">
+                {savedBlends.map((b) => (
+                  <li key={b.id} className="flex items-center gap-2">
+                    <button onClick={() => loadBlend(b)} className={`flex-1 text-left text-sm px-2 py-1 rounded hover:bg-green-50 dark:hover:bg-gray-700 ${loadedBlendId === b.id ? 'font-semibold text-green-900 dark:text-green-200' : 'text-gray-700 dark:text-gray-300'}`}>
+                      {b.name}
+                      <span className="block text-xs text-gray-400">{b.herbs.map((h) => h.name).join(', ')}</span>
+                    </button>
+                    <button onClick={() => deleteBlend(b.id)} className="p-1 text-gray-400 hover:text-red-600" aria-label="Delete blend"><TrashIcon className="w-4 h-4" /></button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+
+        {/* ─── Results ──────────────────────────────────────────────────── */}
+        <div className="lg:col-span-2 space-y-6">
+          {(matchingRecipes.length > 0 || recipeQuery.trim() !== '' || !ready) && (
+            <section>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <h3 className="text-lg font-semibold text-green-800 dark:text-green-300">{ready ? 'Matching recipes' : 'Search recipes and saved blends'}</h3>
+                <div className="relative w-full sm:w-64">
+                  <input
+                    type="search"
+                    value={recipeQuery}
+                    onChange={(e) => setRecipeQuery(e.target.value)}
+                    placeholder="Filter by keyword or herb"
+                    className="w-full rounded-lg border border-green-200 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-1.5 text-sm text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-400"
+                  />
+                </div>
+              </div>
+              {recipeQuery.trim() && (
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+                  {ready ? (
+                    <>
+                      {filteredRecipes.length - outsideCount} of {matchingRecipes.length} matching recipes contain &ldquo;{recipeQuery.trim()}&rdquo;
+                      {outsideCount > 0 && <>, plus {outsideCount} from outside your selection (dashed, listed after)</>}
+                    </>
+                  ) : (
+                    <>{filteredRecipes.length} recipe{filteredRecipes.length === 1 ? '' : 's'} contain &ldquo;{recipeQuery.trim()}&rdquo;</>
+                  )}
+                  {matchingBlends.length > 0 && <>; {matchingBlends.length} of your saved blend{matchingBlends.length === 1 ? '' : 's'} shown first</>}
+                </p>
+              )}
+              {matchingBlends.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                  {matchingBlends.map((b) => {
+                    const have = b.herbs.filter((h) => stock.has(h.herb_id)).length;
+                    return (
+                      <button
+                        key={`blend-${b.id}`}
+                        onClick={() => loadBlend(b)}
+                        className={`rounded-xl border-2 p-3 text-left transition-colors bg-indigo-50/70 dark:bg-indigo-950/30 hover:border-indigo-500 ${loadedBlendId === b.id ? 'border-indigo-500' : 'border-indigo-300 dark:border-indigo-700'}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-semibold text-gray-800 dark:text-gray-100">
+                            <span className="mr-1.5 align-middle text-[10px] font-semibold uppercase tracking-wide rounded bg-indigo-600 text-white px-1.5 py-0.5">My blend</span>
+                            {b.name}
+                          </span>
+                          {b.herbs.length > 0 && (
+                            <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${have === b.herbs.length ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+                              {have}/{b.herbs.length} in stock
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{b.herbs.map((h) => h.name).join(', ')}</p>
+                        <p className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-1">
+                          Click to load it in the blend editor{b.tasting_notes ? ` · ${b.tasting_notes.slice(0, 80)}${b.tasting_notes.length > 80 ? '…' : ''}` : ''}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {filteredRecipes.length === 0 && matchingBlends.length === 0 && (
+                <p className="text-sm text-gray-500 dark:text-gray-400">No recipes or saved blends contain that keyword or herb.</p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(showAllRecipes ? filteredRecipes : filteredRecipes.slice(0, 6)).map(({ recipe, why, have, total, match }) => (
+                  <button
+                    key={recipe.id}
+                    onClick={() => onRecipeClick(recipe.id, recipe.recipe_body_systems[0]?.body_system_id ?? 0)}
+                    className={match > 0 || !ready
+                      ? `${CARD} p-3 text-left hover:border-green-400 transition-colors`
+                      : 'rounded-xl border-2 border-dashed border-amber-300 dark:border-amber-700 bg-amber-50/60 dark:bg-gray-800/60 p-3 text-left hover:border-amber-500 transition-colors'}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-semibold text-gray-800 dark:text-gray-100">{recipe.name}</span>
+                      {isLoggedIn && total > 0 && (
+                        <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${have === total ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+                          {have}/{total} in stock
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                      {recipe.recipe_herbs.slice().sort((a, b) => a.sort_order - b.sort_order).map((h) => h.herbs?.common_name ?? h.herb_name_override).join(', ')}
+                    </p>
+                    {match > 0 || !ready ? (
+                      <p className="text-[11px] text-gray-400 mt-1">
+                        {why.length
+                          ? `Matches: ${why.join(', ')}`
+                          : recipe.recipe_body_systems.map((x) => systemName.get(x.body_system_id)).filter(Boolean).join(', ')}
+                        {recipe.taste ? ` · ${recipe.taste}` : ''}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
+                        Outside your selection
+                        {recipe.recipe_body_systems.length > 0 && ` · ${recipe.recipe_body_systems.map((b) => systemName.get(b.body_system_id)).filter(Boolean).join(', ')}`}
+                        {recipe.taste ? ` · ${recipe.taste}` : ''}
+                      </p>
+                    )}
+                  </button>
+                ))}
+              </div>
+              {filteredRecipes.length > 6 && (
+                <button
+                  onClick={() => setShowAllRecipes((v) => !v)}
+                  className="mt-2 text-sm text-green-800 dark:text-green-300 underline hover:no-underline"
+                >
+                  {showAllRecipes ? 'Show fewer' : `Show all ${filteredRecipes.length} recipes`}
+                </button>
+              )}
+            </section>
+          )}
+          {!ready ? (
+            <div className={`${CARD} p-8 text-center text-gray-500 dark:text-gray-400`}>
+              {goal === 'system' ? 'Choose a body system to start.' : goal === 'disorder' ? 'Search for a disorder to start.' : 'Choose a season to start.'}
+            </div>
+          ) : (
+            <>
+
+              <section className={`${CARD} p-4 sm:p-5`}>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className="text-lg font-semibold text-green-800 dark:text-green-300">Suggested blend</h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">{goalText}{edited ? ' · edited' : ''}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => setAddOpen((o) => !o)} className="px-3 py-1.5 rounded-lg text-sm border border-green-300 text-green-800 dark:text-green-300 hover:bg-green-50 dark:hover:bg-gray-700 flex items-center gap-1">
+                      <PlusIcon className="w-4 h-4" /> Add herb
+                    </button>
+                    <button onClick={regenerate} className="px-3 py-1.5 rounded-lg text-sm border border-green-300 text-green-800 dark:text-green-300 hover:bg-green-50 dark:hover:bg-gray-700 flex items-center gap-1">
+                      <ArrowPathIcon className="w-4 h-4" /> Rebuild
+                    </button>
+                  </div>
+                </div>
+
+                <details className="mb-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 px-3 py-2 text-sm">
+                  <summary className="cursor-pointer text-green-800 dark:text-green-300">What do the roles mean?</summary>
+                  <div className="mt-2 space-y-2 text-gray-700 dark:text-gray-300">
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      The ABCs formula (Tea Blending 101, after Steven Horne): each herb has a job in the blend.
+                      The builder picks the strongest herb for each job and keeps the best three or four; a blend does not need all four.
+                    </p>
+                    <ul className="space-y-1.5">
+                      {(Object.keys(ROLE_HELP) as BlendRole[]).map((r) => (
+                        <li key={r} className="flex gap-2">
+                          <span className={`shrink-0 h-fit text-xs font-semibold rounded border px-1.5 ${ROLE_INFO[r].badge}`}>{ROLE_INFO[r].label}</span>
+                          <span>{ROLE_HELP[r]}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      <strong>Changing a role</strong> does not change the amounts (edit the grams for that). It changes which herbs the
+                      swap button (↻) offers, and it is saved with the blend so you remember why each herb is there. Many herbs fit
+                      more than one role, so relabel one when its job in your blend differs from the builder&apos;s pick.
+                    </p>
+                  </div>
+                </details>
+
+                {addOpen && (
+                  <div className="mb-3 p-3 rounded-lg bg-green-50 dark:bg-gray-900 border border-green-100 dark:border-gray-700">
+                    <input
+                      autoFocus
+                      value={addQuery}
+                      onChange={(e) => setAddQuery(e.target.value)}
+                      placeholder="Search tea herbs, or pick from the best matches…"
+                      className="w-full rounded-lg border border-green-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-1.5 text-sm"
+                    />
+                    {!addQuery.trim() && <p className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Best matches for this goal</p>}
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {addPool.map((h) => renderAddChip(h))}
+                      {!addPool.length && <span className="text-xs text-gray-400">No tea herbs match.</span>}
+                    </div>
+                    {!addQuery.trim() && (
+                      <div className="mt-3 space-y-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                          Additives to round out the taste
+                          {tastesMissing.length > 0 && <span className="normal-case font-normal tracking-normal"> - highlighted ones add what the blend lacks ({tastesMissing.map((t) => TASTE_INFO[t].label.toLowerCase()).join(', ')})</span>}
+                        </p>
+                        {(Object.keys(ADDITIVE_KIND_LABEL) as AdditiveKind[]).map((kind) => {
+                          const list = additiveCands
+                            .filter((c) => c.herb.additiveKind === kind && !items.some((i) => i.herb.id === c.herb.id))
+                            .sort((a, b) => b.herb.tastes.filter((t) => tastesMissing.includes(t)).length - a.herb.tastes.filter((t) => tastesMissing.includes(t)).length || b.score - a.score);
+                          if (!list.length) return null;
+                          return (
+                            <div key={kind}>
+                              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{ADDITIVE_KIND_LABEL[kind]}</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {list.map((c) => renderAddChip(c.herb, true))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {items.length === 0 ? (
+                  <p className="text-sm text-gray-500 dark:text-gray-400 py-6 text-center">
+                    No tea herbs fit these settings{stockOnly ? ' from your stock' : ''}. Try lowering the taste setting{stockOnly ? ' or turning off stock-only' : ''}.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-[10px] uppercase tracking-widest text-gray-400 border-b border-gray-100 dark:border-gray-700">
+                          <th className="py-2 pr-2">Role</th>
+                          <th className="py-2 pr-2">Herb</th>
+                          <th className="py-2 pr-2 text-right">Parts</th>
+                          <th className="py-2 pr-2 text-right">Per cup</th>
+                          <th className="py-2 pr-2 text-right">Per day</th>
+                          <th className="py-2" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {items.map((it, idx) => {
+                          const dens = herbDensity(it.herb);
+                          const perDay = it.gramsPerCup * cupsPerDay;
+                          const r = it.doseRange;
+                          const doseFlag = r ? (perDay > r.max * 1.05 ? 'above' : perDay < r.min * 0.5 && it.role !== 'flavor' ? 'low' : null) : null;
+                          const subs = !it.inStock && isLoggedIn ? substitutesFor(it.herb.id).filter((s) => s.inStock && !items.some((x) => x.herb.id === s.id)) : [];
+                          const alts = swapIndex === idx ? alternativesForRole(teaCandidates.concat(it.role === 'flavor' ? flavorCands : []), it.role, new Set(items.map((x) => x.herb.id))) : [];
+                          return (
+                            <tr key={`${it.herb.id}-${idx}`} className="border-b border-gray-50 dark:border-gray-700/50 align-top">
+                              <td className="py-2 pr-2">
+                                <select
+                                  value={it.role}
+                                  onChange={(e) => updateItems(items.map((x, i) => (i === idx ? { ...x, role: e.target.value as BlendRole } : x)))}
+                                  title={ROLE_INFO[it.role].blurb}
+                                  className={`text-xs font-semibold rounded border px-1 py-0.5 ${ROLE_INFO[it.role].badge}`}
+                                >
+                                  {(['activate', 'build', 'cleanse', 'support', 'flavor'] as BlendRole[]).map((r2) => <option key={r2} value={r2}>{ROLE_INFO[r2].label}</option>)}
+                                </select>
+                              </td>
+                              <td className="py-2 pr-2">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <button onClick={() => onHerbClick(it.herb.id)} className="font-medium text-green-800 dark:text-green-300 hover:underline text-left">{it.herb.name}</button>
+                                  {isLoggedIn && (it.inStock
+                                    ? <span className="text-[10px] px-1 rounded bg-green-100 text-green-800">in stock</span>
+                                    : <span className="text-[10px] px-1 rounded bg-gray-100 text-gray-500">not in stock</span>)}
+                                  {it.herb.suitability === 'tea_limited' && <ExclamationTriangleIcon className="w-4 h-4 text-amber-500" title={it.herb.teaNote ?? 'Use with care'} />}
+                                  <PalDots value={it.herb.palatability} inferred={it.herb.palatabilityInferred} />
+                                </div>
+                                <p className="text-xs text-gray-500 dark:text-gray-400">{it.reason}</p>
+                                <p className="text-[11px] text-gray-400">{[it.herb.temperature, it.herb.moisture, it.herb.tone].filter((x) => x && x !== 'neutral').join(', ') || 'neutral'}{it.herb.flavors.length ? ` · ${it.herb.flavors.slice(0, 3).join(', ')}` : ''}</p>
+                                {subs.length > 0 && (
+                                  <p className="text-xs text-blue-700 dark:text-blue-300 mt-0.5">
+                                    Not in stock? Swap for one you have:{' '}
+                                    {subs.map((s, i) => (
+                                      <span key={i}>
+                                        <button onClick={() => s.id && swapTo(idx, s.id)} className="underline hover:no-underline" title={`Course substitute${s.note ? `: ${s.note}` : ''}. Click to swap it in (keeps the role and amount).`}>{s.name}</button>
+                                        {i < subs.length - 1 ? ', ' : ''}
+                                      </span>
+                                    ))}
+                                  </p>
+                                )}
+                                {swapIndex === idx && (
+                                  <div className="mt-1.5 flex flex-wrap gap-1">
+                                    {alts.map((a) => (
+                                      <button key={a.herb.id} onClick={() => swapTo(idx, a.herb.id)} className="text-xs px-2 py-0.5 rounded-full border border-green-200 dark:border-gray-600 hover:bg-green-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200">
+                                        {a.herb.name}{a.inStock && ' ✓'}
+                                      </button>
+                                    ))}
+                                    {!alts.length && <span className="text-xs text-gray-400">No other herbs for this role.</span>}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 pr-2 text-right tabular-nums text-gray-700 dark:text-gray-300">{fmt(parts[idx])}</td>
+                              <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">
+                                <input
+                                  type="number"
+                                  min={0.05}
+                                  step={0.05}
+                                  value={it.gramsPerCup}
+                                  onChange={(e) => updateItems(items.map((x, i) => (i === idx ? rescaleItem(x, Number(e.target.value) || 0.05) : x)))}
+                                  className="w-16 text-right rounded border border-gray-200 dark:border-gray-600 bg-transparent px-1 py-0.5"
+                                /> g
+                                <div className="text-[11px] text-gray-400">≈ {fmt(gramsToTsp(it.gramsPerCup, dens))} tsp</div>
+                              </td>
+                              <td className="py-2 pr-2 text-right tabular-nums whitespace-nowrap">
+                                <span className={doseFlag === 'above' ? 'text-red-600' : doseFlag === 'low' ? 'text-amber-600' : 'text-gray-700 dark:text-gray-300'}>{fmt(perDay)} g</span>
+                                <div className="text-[11px] text-gray-400" title={r ? `Median of ${r.sources} source${r.sources > 1 ? 's' : ''} (Moore, Hoffmann, Easley, Tilgner, Herbal Reality)` : 'No tea dose in the five sources'}>
+                                  {r ? `range ${fmt(r.min)}-${fmt(r.max)}` : 'no dose data'}
+                                </div>
+                              </td>
+                              <td className="py-2 text-right whitespace-nowrap">
+                                <button onClick={() => setSwapIndex(swapIndex === idx ? null : idx)} className="p-1 text-gray-400 hover:text-green-700" title="Swap for another herb in this role"><ArrowPathIcon className="w-4 h-4" /></button>
+                                <button onClick={() => updateItems(items.filter((_, i) => i !== idx))} className="p-1 text-gray-400 hover:text-red-600" title="Remove"><XMarkIcon className="w-4 h-4" /></button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {items.length > 0 && (
+                  <>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+                      <Stat label="Per cup" value={`${fmt(gramsPerCupTotal)} g`} sub={`≈ ${fmt(tspTotal)} tsp (${fmt(tspTotal / 3)} tbsp)`} />
+                      <Stat
+                        label="Tastiness"
+                        value={`${palatability.toFixed(1)} / 5`}
+                        sub={wantPal != null ? (palatability >= wantPal ? 'meets your setting' : `below your ${wantPal.toFixed(1)} target`) : 'effect first'}
+                        warn={wantPal != null && palatability < wantPal}
+                      />
+                      <Stat label="Energetics" value={tilt.join(', ')} />
+                      <Stat label="Aroma / color" value={aromas.join(', ') || 'mild'} sub={colors.join(', ')} />
+                    </div>
+
+                    <div className="mt-3 rounded-lg border border-green-100 dark:border-gray-700 bg-white/70 dark:bg-gray-800/60 p-3">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Taste balance (six tastes)</p>
+                        <p className={`text-xs ${tastesPresent >= 5 ? 'text-green-700 dark:text-green-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                          {tastesPresent} of 6 present{tastesPresent >= 5 ? ' - well rounded' : ''}
+                        </p>
+                      </div>
+                      <div className="space-y-1">
+                        {SIX_TASTES.map((t) => (
+                          <div key={t} className="flex items-center gap-2 text-xs" title={TASTE_INFO[t].note}>
+                            <span className={`w-20 shrink-0 ${tastesMissing.includes(t) ? 'text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}>{TASTE_INFO[t].label}</span>
+                            <div className="flex-1 h-2 rounded-full bg-gray-100 dark:bg-gray-700 overflow-hidden">
+                              <div className={`h-full ${TASTE_INFO[t].bar}`} style={{ width: `${Math.round(tasteProfile[t] * 100)}%` }} />
+                            </div>
+                            <span className="w-9 text-right tabular-nums text-gray-500">{Math.round(tasteProfile[t] * 100)}%</span>
+                          </div>
+                        ))}
+                      </div>
+                      {tasteSuggestions.length > 0 && (
+                        <div className="mt-2 text-xs text-gray-600 dark:text-gray-400">
+                          <span>Round it out with: </span>
+                          <span className="inline-flex flex-wrap gap-1.5 align-middle">
+                            {tasteSuggestions.map(({ cand, fills }) => (
+                              <button
+                                key={cand.herb.id}
+                                onClick={() => addHerb(cand.herb.id, 'flavor')}
+                                title={`Add as Flavor. Tastes: ${cand.herb.tastes.join(', ')}${cand.relevantActions.length ? `. Also fits your goal: ${cand.relevantActions.slice(0, 3).join(', ')}` : ''}`}
+                                className="inline-flex items-center gap-1 rounded-full border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-gray-800 px-2 py-0.5 hover:bg-amber-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                              >
+                                <PlusIcon className="w-3 h-3" />
+                                {cand.herb.name}
+                                {cand.inStock && <CheckCircleIcon className="w-3.5 h-3.5 text-green-600" />}
+                                <span className="text-gray-400">+{fills.join(', +')}</span>
+                                {cand.relevance > 0 && <span className="text-green-700 dark:text-green-400" title="Also acts on your goal">★</span>}
+                              </button>
+                            ))}
+                          </span>
+                          {tastesMissing.length === 1 && tastesMissing[0] === 'salty' && <span className="text-gray-400"> (salty is optional in teas)</span>}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 mt-4 text-sm text-gray-700 dark:text-gray-300">
+                      <label className="flex items-center gap-1.5">Cups per day
+                        <input type="number" min={1} max={6} value={cupsPerDay} onChange={(e) => setCupsPerDay(Math.max(1, Math.min(6, Number(e.target.value) || 1)))} className="w-14 rounded border border-gray-200 dark:border-gray-600 bg-transparent px-1 py-0.5" />
+                      </label>
+                      <label className="flex items-center gap-1.5">Batch for
+                        <input type="number" min={1} max={120} value={batchDays} onChange={(e) => setBatchDays(Math.max(1, Math.min(120, Number(e.target.value) || 1)))} className="w-16 rounded border border-gray-200 dark:border-gray-600 bg-transparent px-1 py-0.5" /> days
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                      <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-3 border border-gray-100 dark:border-gray-700">
+                        <p className={`${LABEL} mb-1`}>{prep.method}</p>
+                        <ol className="list-decimal ml-4 space-y-1 text-sm text-gray-700 dark:text-gray-300">
+                          <li>Use {fmt(gramsPerCupTotal)} g (about {fmt(tspTotal / 3)} tbsp) of blend per 8 fl oz cup, {cupsPerDay}x a day.</li>
+                          {prep.steps.map((s, i) => <li key={i}>{s}</li>)}
+                        </ol>
+                      </div>
+                      <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-3 border border-gray-100 dark:border-gray-700">
+                        <p className={`${LABEL} mb-1`}>Batch ({batchDays} days)</p>
+                        <ul className="text-sm text-gray-700 dark:text-gray-300 space-y-0.5">
+                          {batchGrams(items, cupsPerDay, batchDays).map((b) => (
+                            <li key={b.herb.id} className="flex justify-between"><span>{b.herb.name}</span><span className="tabular-nums">{fmt(b.grams)} g</span></li>
+                          ))}
+                        </ul>
+                        <p className="text-xs text-gray-400 mt-1">Grind roots, barks and seeds to about the size of the leaves so the blend stays mixed.</p>
+                      </div>
+                    </div>
+
+                    {colorAccents.length > 0 && (
+                      <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
+                        Add a splash of color:{' '}
+                        {colorAccents.map((c, i) => (
+                          <span key={c.herb.id}>
+                            <button onClick={() => addHerb(c.herb.id, 'flavor')} className="underline hover:no-underline text-green-800 dark:text-green-300">{c.herb.name}</button>
+                            <span className="text-gray-400"> ({c.herb.color}{c.inStock ? ', in stock' : ''})</span>{i < colorAccents.length - 1 ? ', ' : ''}
+                          </span>
+                        ))}
+                      </p>
+                    )}
+
+                    {notes.length > 0 && (
+                      <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 p-3">
+                        <p className={`${LABEL} mb-1 text-amber-700`}>Cautions</p>
+                        <ul className="list-disc ml-4 text-sm text-amber-900 dark:text-amber-200 space-y-0.5">
+                          {notes.map((n, i) => <li key={i}>{n}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    <ContraindicationList items={items} onHerbClick={onHerbClick} />
+
+                    {isLoggedIn && (
+                      <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700 space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          <input value={blendName} onChange={(e) => setBlendName(e.target.value)} placeholder={goalText || 'Blend name'} className="flex-1 min-w-[12rem] rounded-lg border border-green-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm" />
+                          <button onClick={saveBlend} disabled={saveState === 'saving'} className="px-4 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-medium flex items-center gap-1 disabled:opacity-50">
+                            <BookmarkIcon className="w-4 h-4" /> {loadedBlendId ? 'Update blend' : 'Save blend'}
+                          </button>
+                        </div>
+                        <textarea value={tastingNotes} onChange={(e) => setTastingNotes(e.target.value)} rows={2} placeholder="Tasting notes: how it tasted, steep time, what to change next time…" className="w-full rounded-lg border border-green-200 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm" />
+                        {saveState === 'saved' && <p className="text-xs text-green-700">Saved.</p>}
+                        {saveState === 'error' && <p className="text-xs text-red-600">Could not save the blend.</p>}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+
+              {tinctureSuggestions.length > 0 && (
+                <section className={`${CARD} p-4`}>
+                  <p className={`${LABEL} mb-1`}>Better as a tincture</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">These fit the goal, but their key constituents extract poorly in water.</p>
+                  <div className="flex flex-wrap gap-2">
+                    {tinctureSuggestions.map((c) => (
+                      <button key={c.herb.id} onClick={() => onHerbClick(c.herb.id)} title={c.herb.teaNote ?? undefined} className="text-sm px-2.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 hover:border-green-400">
+                        {c.herb.name}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <details className={`${CARD} p-4`}>
+                <summary className="cursor-pointer text-sm font-medium text-green-800 dark:text-green-300">Other candidates by role ({teaCandidates.length} tea herbs fit)</summary>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
+                  {ROLES.map((role) => {
+                    const list = alternativesForRole(teaCandidates, role, new Set(), 10);
+                    return (
+                      <div key={role}>
+                        <p className={`text-xs font-semibold inline-block px-1.5 rounded border ${ROLE_INFO[role].badge}`}>{ROLE_INFO[role].label}</p>
+                        <p className="text-[11px] text-gray-400 mb-1">{ROLE_INFO[role].blurb}</p>
+                        <div className="flex flex-wrap gap-1">
+                          {list.map((c) => (
+                            <button key={c.herb.id} onClick={() => addHerb(c.herb.id, role)} title="Add to blend" className="text-xs px-2 py-0.5 rounded-full border border-gray-200 dark:border-gray-600 hover:bg-green-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200">
+                              {c.herb.name}{c.inStock && isLoggedIn ? ' ✓' : ''}
+                            </button>
+                          ))}
+                          {!list.length && <span className="text-xs text-gray-400">None</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Small pieces ────────────────────────────────────────────────────────────
+
+function Segmented({ value, options, onChange, compact }: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; compact?: boolean }) {
+  return (
+    <div className="grid gap-1 rounded-lg bg-green-50 dark:bg-gray-900 p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          onClick={() => onChange(o.value)}
+          className={`${compact ? 'px-1 text-[13px]' : 'px-2 text-sm'} py-1.5 rounded-md whitespace-nowrap transition-colors ${value === o.value ? 'bg-white dark:bg-gray-700 shadow text-green-900 dark:text-green-200 font-semibold' : 'text-green-800 dark:text-green-400 hover:bg-white/60'}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Axis({ label, value, options, onChange }: { label: string; value: string | null; options: [string, string][]; onChange: (v: string | null) => void }) {
+  const [a, b] = options;
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-20 shrink-0 text-sm text-gray-600 dark:text-gray-400">{label}</span>
+      <div className="flex-1 min-w-0">
+        <Segmented
+          compact
+          value={value ?? 'balanced'}
+          options={[{ value: a[0], label: a[1] }, { value: 'balanced', label: 'Balanced' }, { value: b[0], label: b[1] }]}
+          onChange={(v) => onChange(v === 'balanced' ? null : v)}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PalDots({ value, inferred }: { value: number; inferred: boolean }) {
+  return (
+    <span className={`inline-flex gap-0.5 ${inferred ? 'opacity-60' : ''}`} title={`Palatability ${value}/5${inferred ? ' (inferred)' : ''}`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <span key={n} className={`w-1.5 h-1.5 rounded-full ${n <= value ? 'bg-pink-500' : 'bg-gray-200 dark:bg-gray-600'}`} />
+      ))}
+    </span>
+  );
+}
+
+function Stat({ label, value, sub, warn }: { label: string; value: string; sub?: string; warn?: boolean }) {
+  return (
+    <div className="rounded-lg bg-green-50/70 dark:bg-gray-900 p-2.5 border border-green-100 dark:border-gray-700">
+      <p className={LABEL}>{label}</p>
+      <p className={`text-sm font-semibold ${warn ? 'text-amber-700' : 'text-gray-800 dark:text-gray-100'}`}>{value}</p>
+      {sub && <p className="text-[11px] text-gray-500 dark:text-gray-400">{sub}</p>}
+    </div>
+  );
+}
+
+function ContraindicationList({ items, onHerbClick }: { items: BlendItem[]; onHerbClick: (id: number) => void }) {
+  const withCi = items.filter((i) => i.herb.contraindications);
+  if (!withCi.length) return null;
+  return (
+    <details className="mt-3 text-sm">
+      <summary className="cursor-pointer text-gray-600 dark:text-gray-400">Contraindications ({withCi.length} herb{withCi.length > 1 ? 's' : ''})</summary>
+      <ul className="mt-2 space-y-2">
+        {withCi.map((i) => (
+          <li key={i.herb.id}>
+            <button onClick={() => onHerbClick(i.herb.id)} className="font-medium text-green-800 dark:text-green-300 hover:underline">{i.herb.name}</button>
+            <p className="text-gray-600 dark:text-gray-400 text-xs whitespace-pre-line">{i.herb.contraindications}</p>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}

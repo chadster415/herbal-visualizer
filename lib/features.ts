@@ -19,6 +19,8 @@ export const featureConfig = {
   // Formulation tools
   herbPairings: { label: 'Herb Pairings', visibility: 'public' },
   formulaBuilder: { label: 'Formula Builder', visibility: 'public' },
+  // Tea blends by body system / disorder / season (saving blends needs a login)
+  teaBuilder: { label: 'Tea Builder', visibility: 'public' },
   dosingCalculator: { label: 'Dosing Calculator', visibility: 'private' },
   doubleExtraction: { label: 'Double Extraction Calculator', visibility: 'private' },
   menstruumCalculator: { label: 'Menstruum Calculator', visibility: 'private' },

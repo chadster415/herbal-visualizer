@@ -15,6 +15,8 @@ import { FlashcardModal } from '@/components/FlashcardModal';
 import { EnergeticsQuizModal } from '@/components/EnergeticsQuizModal';
 import { HerbFilterPanel } from '@/components/HerbFilterPanel';
 import { InventoryView } from '@/components/InventoryView';
+import { TeaBuilderView } from '@/components/TeaBuilderView';
+import { TeacupIcon } from '@/components/TeacupIcon';
 import { FormulaBuilderModal } from '@/components/FormulaBuilderModal';
 import { DosingCalculatorModal } from '@/components/DosingCalculatorModal';
 import { DoubleExtractionCalculatorModal } from '@/components/DoubleExtractionCalculatorModal';
@@ -51,7 +53,7 @@ import {
   MapIcon,
 } from '@heroicons/react/24/outline';
 
-type ViewMode = 'herb' | 'action' | 'system' | 'soul_condition' | 'pairings' | 'class_notes' | 'inventory';
+type ViewMode = 'herb' | 'action' | 'system' | 'soul_condition' | 'pairings' | 'class_notes' | 'inventory' | 'tea';
 
 import { loadInventoryMap, type InventoryMap } from '@/lib/inventory';
 
@@ -72,6 +74,10 @@ interface NavEntry {
   // Going back to this entry reopens the intake assessment (its answers are kept in the modal).
   intakeOpen?: boolean;
 }
+
+const GRAIN_TILE = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="4" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>',
+)}")`;
 
 export default function Home() {
   const [scrollTrigger, setScrollTrigger] = useState(0);
@@ -147,6 +153,9 @@ export default function Home() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userInventory, setUserInventory] = useState<InventoryMap>(new Map());
   const [herbsLoaded, setHerbsLoaded] = useState(false);
+  // Tea Builder mounts on first visit and then stays mounted (hidden) so Back keeps its state
+  const [teaVisited, setTeaVisited] = useState(false);
+  useEffect(() => { if (viewMode === 'tea') setTeaVisited(true); }, [viewMode]);
   const [deepLinkInitialized, setDeepLinkInitialized] = useState(false);
 
   useEffect(() => {
@@ -370,13 +379,9 @@ export default function Home() {
 
   return (
     <div className="relative isolate min-h-screen p-4 sm:p-8 bg-gradient-to-br from-green-50 to-emerald-100 dark:from-gray-900 dark:to-gray-800">
-      <svg className="absolute inset-0 w-full h-full pointer-events-none -z-10 opacity-60" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-        <filter id="grain">
-          <feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="4" stitchTiles="stitch" />
-          <feColorMatrix type="saturate" values="0" />
-        </filter>
-        <rect width="100%" height="100%" filter="url(#grain)" />
-      </svg>
+      {/* Grain: a seamless 256px noise tile repeated on a viewport-fixed layer. A full-page SVG filter
+          (the old approach) is cached by the browser and does not repaint when the page height changes. */}
+      <div className="fixed inset-0 pointer-events-none -z-10 opacity-60" aria-hidden="true" style={{ backgroundImage: GRAIN_TILE, backgroundSize: '256px 256px' }} />
       <header className="mb-8">
         {/* Right padding below md keeps the wrapped title clear of the account/help buttons pinned above the search button */}
         <h1 className="text-4xl font-bold text-green-800 dark:text-green-300 mb-4 flex items-center gap-3 pr-28 md:pr-0">
@@ -455,6 +460,14 @@ export default function Home() {
                         className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all flex items-center gap-2"
                       >
                         <ClipboardDocumentListIcon className="w-4 h-4 shrink-0" /> Formula Builder
+                      </button>
+                    )}
+                    {feat('teaBuilder') && (
+                      <button
+                        onClick={() => { switchTab('tea'); setOpenDropdown(null); }}
+                        className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all flex items-center gap-2"
+                      >
+                        <TeacupIcon className="w-4 h-4 shrink-0" /> Tea Builder
                       </button>
                     )}
                     {feat('dosingCalculator') && (
@@ -555,14 +568,16 @@ export default function Home() {
               <button
                 onClick={() => setOpenDropdown(openDropdown === 'formulation' ? null : 'formulation')}
                 className={`px-6 py-3 rounded-lg font-medium transition-all flex items-center gap-2 ${
-                  viewMode === 'pairings'
+                  viewMode === 'pairings' || viewMode === 'tea'
                     ? 'bg-green-600 text-white shadow-lg border border-green-500'
                     : 'bg-white text-green-800 hover:bg-green-100 border border-green-300'
                 }`}
               >
                 {viewMode === 'pairings'
                   ? <><ShareIcon className="w-5 h-5 shrink-0" /> Pairings</>
-                  : <><BeakerIcon className="w-5 h-5 shrink-0" /> Formulation</>
+                  : viewMode === 'tea'
+                    ? <><TeacupIcon className="w-5 h-5 shrink-0" /> Tea Builder</>
+                    : <><BeakerIcon className="w-5 h-5 shrink-0" /> Formulation</>
                 }
                 <ChevronDownIcon className="w-4 h-4 opacity-60" />
               </button>
@@ -574,6 +589,14 @@ export default function Home() {
                       className="w-full text-left px-4 py-2.5 text-green-800 hover:bg-green-50 transition-all whitespace-nowrap flex items-center gap-2"
                     >
                       <ClipboardDocumentListIcon className="w-5 h-5 shrink-0" /> Formula Builder
+                    </button>
+                  )}
+                  {feat('teaBuilder') && (
+                    <button
+                      onClick={() => { switchTab('tea'); setOpenDropdown(null); }}
+                      className={`w-full text-left px-4 py-2.5 hover:bg-green-50 transition-all whitespace-nowrap flex items-center gap-2 ${viewMode === 'tea' ? 'font-semibold text-green-900 bg-green-50' : 'text-green-800'}`}
+                    >
+                      <TeacupIcon className="w-5 h-5 shrink-0" /> Tea Builder
                     </button>
                   )}
                   {feat('dosingCalculator') && (
@@ -777,6 +800,11 @@ export default function Home() {
       </header>
 
       <main>
+        {teaVisited && feat('teaBuilder') && (
+          <div className={viewMode !== 'tea' ? 'hidden' : ''}>
+            <TeaBuilderView isLoggedIn={isLoggedIn} onHerbClick={handleHerbClick} onRecipeClick={handleRecipeClick} />
+          </div>
+        )}
         {isInventoryMode && (
           <InventoryView
             onInventoryChange={setUserInventory}
