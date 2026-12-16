@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, Fragment, type ReactNode } from 'react';
 import { PairingsView } from './PairingsView';
-import { LinkIcon, CameraIcon, ChevronDownIcon } from '@heroicons/react/24/outline';
+import { LinkIcon, CameraIcon, ChevronDownIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { supabase } from '@/lib/supabase';
 import { EnergeticEmojis, PPBadge } from './EnergeticEmojis';
 import { InferredEnergeticsModal } from './InferredEnergeticsModal';
@@ -882,7 +882,7 @@ function HerbDetailPanel({
                 <div className="flex items-center gap-1.5">
                   <a href={sorted[0].url} target="_blank" rel="noopener noreferrer"
                     className="px-2 py-1 bg-green-700 text-white text-xs font-bold rounded hover:bg-green-800 transition-colors">
-                    {sorted[0].label || 'MONOGRAPH'}
+                    {sorted[0].label || 'BHC MONOGRAPH'}
                   </a>
                   {addBtn}
                 </div>
@@ -911,7 +911,7 @@ function HerbDetailPanel({
                           onClick={() => setMonographDropdownOpen(false)}
                           className="block px-4 py-2 text-sm text-green-700 font-semibold hover:bg-green-50 first:rounded-t-lg last:rounded-b-lg whitespace-nowrap"
                         >
-                          {link.label || 'MONOGRAPH'}
+                          {link.label || 'BHC MONOGRAPH'}
                         </a>
                       ))}
                     </div>
@@ -1463,8 +1463,19 @@ function HerbDetailPanel({
                       onChange={(e) => setClassNoteQuery(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Escape') setClassNoteQuery(''); }}
                       placeholder="Search class notes..."
-                      className="w-full text-sm px-3 py-1.5 border border-teal-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-300 focus:border-teal-300 bg-white"
+                      className="w-full text-sm pl-3 pr-8 py-1.5 border border-teal-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-300 focus:border-teal-300 bg-white [&::-webkit-search-cancel-button]:hidden"
                     />
+                    {classNoteQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setClassNoteQuery('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-teal-500 hover:text-teal-800 rounded"
+                        title="Clear search"
+                        aria-label="Clear search"
+                      >
+                        <XMarkIcon className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                   {searching && (
                     <span className="text-xs text-teal-700 whitespace-nowrap">
