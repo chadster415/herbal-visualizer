@@ -13,6 +13,7 @@ import { DH_TEA_DOSES } from './dh-tea-doses';
 import { TE_TEA_DOSES } from './te-tea-doses';
 import { HOTE_TEA_DOSES } from './hote-tea-doses';
 import { HR_TEA_DOSES } from './hr-tea-doses';
+import { MM_HERBAL_TINCTURES } from './mm-herbal-tinctures';
 import { G_PER_TSP, sourceGramsRange, type HerbDensity } from './tea-dosing';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -56,6 +57,10 @@ export interface TeaHerb {
   color: string | null;
   seasons: string[];
   teaNote: string | null;
+  /** TCM materia medica herb (herbs.is_tcm); hidden from automatic suggestions unless the user includes TCM. */
+  isTcm?: boolean;
+  /** Everyday TCM tea (herb_tea_profiles.everyday_tcm): suggested even when TCM herbs are excluded. */
+  everydayTcm?: boolean;
   /** All primary actions, with the body system they were recorded under. */
   actions: { name: string; systemId: number }[];
 }
@@ -254,6 +259,25 @@ export function herbDoseRange(herbId: number): { min: number; max: number; sourc
   const ranges = DOSE_SOURCES.map((src) => sourceGramsRange(src[herbId])).filter((r): r is { min: number; max: number } => !!r);
   if (!ranges.length) return null;
   return { min: median(ranges.map((r) => r.min)), max: median(ranges.map((r) => r.max)), sources: ranges.length };
+}
+
+/**
+ * Moore's tincture strength and dose (Herbal Tinctures in Clinical Practice), e.g.
+ * "Tincture [1:5, 60% alcohol] 20-60 drops", or null when his entry has no simple dose line.
+ */
+export function mooreTinctureDose(herbId: number): string | null {
+  const text = MM_HERBAL_TINCTURES[herbId];
+  if (!text) return null;
+  const m = text.replace(/\s+/g, ' ').match(/Tincture\s*\[[^\]]*\][^.]{0,80}?drops(?:[^.]{0,30}?a day)?/i);
+  return m ? m[0].trim() : null;
+}
+
+/** A tincture taken alongside the tea, for an herb whose key constituents extract poorly in water. */
+export interface CompanionTincture {
+  herbId: number;
+  name: string;
+  /** Free text, prefilled from Moore when available. */
+  dose: string;
 }
 
 export function gramsToTsp(grams: number, density: HerbDensity): number {
@@ -632,6 +656,10 @@ export function preparationFor(items: BlendItem[]): { method: string; steps: str
   } else {
     method = 'Infusion';
     steps.push(`Pour boiled water over the herbs, cover and steep ${chamomile ? '5 minutes (chamomile turns bitter if steeped longer)' : '5-10 minutes'}.`);
+  }
+  const weak = items.filter((i) => i.herb.suitability === 'tincture_better');
+  if (weak.length) {
+    steps.push(`The ${names(weak)} extract${weak.length === 1 ? 's' : ''} poorly in water, so expect a milder effect in the tea; a companion tincture gives the fuller action.`);
   }
   if (mucilage.length) {
     steps.push(`The ${names(mucilage)} give more mucilage in cool water or with a long steep (1 hour or more), so a separate cold infusion mixed in works well.`);

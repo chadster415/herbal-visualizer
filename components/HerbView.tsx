@@ -316,8 +316,8 @@ function powderEffectiveReason(constituents: HerbData['herb_constituents']): str
   return reasons.length > 0 ? reasons.join(', ') : 'constituent profile suits whole-herb ingestion';
 }
 
-function highlightHerbName(text: string, terms: string[]): React.ReactNode[] {
-  const valid = terms.filter(t => t && t.length > 2);
+function highlightHerbName(text: string, terms: string[], minLength = 3): React.ReactNode[] {
+  const valid = terms.filter(t => t && t.length >= minLength);
   if (valid.length === 0) return [text];
   // Normalize curly apostrophes (U+2018, U+2019) to straight (U+0027) before
   // matching so "Devil's Claw" (DB) matches "Devil's claw" (notes).
@@ -454,6 +454,7 @@ function HerbDetailPanel({
   const [alternatesOpen, setAlternatesOpen] = useState(false);
   const [mentalPictureData, setMentalPictureData] = useState<{ mental_picture: string; keywords: string[] } | null>(null);
   const [keywordsExpanded, setKeywordsExpanded] = useState(false);
+  const [classNoteQuery, setClassNoteQuery] = useState('');
   const [sectionsOpen, setSectionsOpen] = useState({
     notes: true, tags: true,
     primaryActions: true, secondaryActions: true, mentalPicture: true,
@@ -500,6 +501,7 @@ function HerbDetailPanel({
     setFlowchartRefs([]);
     setMentalPictureData(null);
     setKeywordsExpanded(false);
+    setClassNoteQuery('');
     setHerbRecipes([]);
     setHoveredConstituentId(null);
     setTooltipPos(null);
@@ -860,6 +862,11 @@ function HerbDetailPanel({
           {/* Monograph links */}
           {(() => {
             const sorted = (herb.herb_monograph_links ?? []).slice().sort((a, b) => a.sort_order - b.sort_order);
+            // Herbal Reality monograph (also linked under Clinical References) lives in code, not the DB
+            const hrUrl = HR_URLS[herb.id];
+            if (hrUrl && !sorted.some((l) => l.url === hrUrl)) {
+              sorted.push({ id: -herb.id, url: hrUrl, label: 'HERBAL REALITY', sort_order: Number.MAX_SAFE_INTEGER });
+            }
             const addBtn = isLoggedIn && !frozen ? (
               <button
                 onClick={() => { setNewLinkUrl(''); setAddLinkOpen(true); }}
@@ -1436,9 +1443,44 @@ function HerbDetailPanel({
                   />
                 </div>
               )}
-              {classNoteSnippets.map((snippet) => (
+              {(() => {
+                const q = classNoteQuery.trim();
+                const searching = q.length >= 2;
+                const qLower = q.toLowerCase();
+                const contains = (s: string | null) => !!s && s.toLowerCase().includes(qLower);
+                const visible = searching
+                  ? classNoteSnippets.filter((s) =>
+                      contains(s.snippet_text) || contains(s.source_block) || contains(s.class_name) || contains(s.section_header))
+                  : classNoteSnippets;
+                return (
+                  <>
+              {classNoteSnippets.length > 0 && (
+                <div className="flex items-center gap-2 pt-1">
+                  <div className="relative flex-1 max-w-md">
+                    <input
+                      type="search"
+                      value={classNoteQuery}
+                      onChange={(e) => setClassNoteQuery(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Escape') setClassNoteQuery(''); }}
+                      placeholder="Search class notes..."
+                      className="w-full text-sm px-3 py-1.5 border border-teal-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-300 focus:border-teal-300 bg-white"
+                    />
+                  </div>
+                  {searching && (
+                    <span className="text-xs text-teal-700 whitespace-nowrap">
+                      {visible.length} of {classNoteSnippets.length} notes
+                    </span>
+                  )}
+                </div>
+              )}
+              {searching && visible.length === 0 && (
+                <p className="text-sm text-gray-400 italic">No class notes match &quot;{q}&quot;.</p>
+              )}
+              {visible.map((snippet) => (
                 <div key={snippet.id} className="border border-teal-200 rounded-lg px-4 py-3 bg-teal-50/50">
-                  <p className="text-sm text-gray-800">{snippet.snippet_text}</p>
+                  <p className="text-sm text-gray-800">
+                    {searching ? highlightHerbName(snippet.snippet_text, [q], 1) : snippet.snippet_text}
+                  </p>
                   <div className="flex flex-wrap items-center gap-2 mt-1.5">
                     <a
                       href="https://1drv.ms/f/c/2C944FF46704ED09/IgDp6eLOYY2nSqOl4q-5M-MjAXgrqOPXRbJsZZFM8nCRBeA?e=YPDjNw"
@@ -1464,22 +1506,32 @@ function HerbDetailPanel({
                     </span>
                   </div>
                   {snippet.source_block && (
-                    <details className="mt-2">
+                    <details
+                      // re-mount per query so a matching reference auto-opens and others close
+                      key={searching ? `q:${qLower}` : 'all'}
+                      open={searching && contains(snippet.source_block) ? true : undefined}
+                      className="mt-2"
+                    >
                       <summary className="text-xs text-teal-500 cursor-pointer select-none hover:text-teal-700">
                         View in context
                       </summary>
                       <blockquote className="mt-1.5 pl-3 border-l-2 border-teal-300 text-xs text-gray-600 whitespace-pre-wrap font-mono leading-relaxed">
-                        {highlightHerbName(snippet.source_block, [
-                          herb.common_name,
-                          herb.latin_name,
-                          herb.latin_name.split(' ')[0],
-                          ...(herb.synonyms ?? []),
-                        ])}
+                        {searching
+                          ? highlightHerbName(snippet.source_block, [q], 1)
+                          : highlightHerbName(snippet.source_block, [
+                              herb.common_name,
+                              herb.latin_name,
+                              herb.latin_name.split(' ')[0],
+                              ...(herb.synonyms ?? []),
+                            ])}
                       </blockquote>
                     </details>
                   )}
                 </div>
               ))}
+                  </>
+                );
+              })()}
             </div>
           )}
         </div>
