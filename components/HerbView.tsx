@@ -13,7 +13,6 @@ import { HerbImageUpload } from './HerbImageUpload';
 import { HerbNotesSection } from './HerbNotesSection';
 import { MM_MATERIA_MEDICA } from '@/lib/mm-materia-medica';
 import { MM_HERBAL_TINCTURES } from '@/lib/mm-herbal-tinctures';
-import { HR_URLS } from '@/lib/hr-materia-medica';
 import { SupplementDetail } from './SupplementDetail';
 import { FlowerEssenceDetail } from './FlowerEssenceDetail';
 import { FAMILY_STYLES, type FlowchartFamily } from '@/lib/flowcharts';
@@ -862,11 +861,6 @@ function HerbDetailPanel({
           {/* Monograph links */}
           {(() => {
             const sorted = (herb.herb_monograph_links ?? []).slice().sort((a, b) => a.sort_order - b.sort_order);
-            // Herbal Reality monograph (also linked under Clinical References) lives in code, not the DB
-            const hrUrl = HR_URLS[herb.id];
-            if (hrUrl && !sorted.some((l) => l.url === hrUrl)) {
-              sorted.push({ id: -herb.id, url: hrUrl, label: 'HERBAL REALITY', sort_order: Number.MAX_SAFE_INTEGER });
-            }
             const addBtn = isLoggedIn && !frozen ? (
               <button
                 onClick={() => { setNewLinkUrl(''); setAddLinkOpen(true); }}
@@ -1381,7 +1375,9 @@ function HerbDetailPanel({
                   const sorted = [...notes].sort((a, b) =>
                     SECTION_ORDER.indexOf(a.section_type) - SECTION_ORDER.indexOf(b.section_type)
                   );
-                  const monographUrl = src.short_name === 'herbal_reality' ? HR_URLS[herb.id] : undefined;
+                  const monographUrl = src.short_name === 'herbal_reality'
+                    ? herb.herb_monograph_links?.find((l) => l.url.includes('herbalreality.com'))?.url
+                    : undefined;
                   return (
                     <div key={src.id}>
                       <div className="mb-3">

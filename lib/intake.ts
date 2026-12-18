@@ -9,12 +9,15 @@ import { herbDisplayName } from '@/lib/flowcharts';
 export type AnswerType = 'yes_no' | 'single' | 'multi' | 'scale' | 'text' | 'number';
 export type OptionFlag = 'refer' | 'caution';
 export type HerbFlagSeverity = 'avoid' | 'caution';
+// 'full' = the practitioner script (Parts 1-7); 'pre_consult' = the short client form (552/553)
+export type IntakeForm = 'full' | 'pre_consult';
 
 export interface IntakeSection {
   id: number;
   key: string;
   title: string;
   intro: string | null;
+  form: IntakeForm;
 }
 
 // Signs from the flowchart edge a generated option stands for.
@@ -45,6 +48,7 @@ export interface IntakeQuestion {
   flowchartSlug: string | null;
   isSystemScreen: boolean;
   generated: boolean;
+  form: IntakeForm;
   options: IntakeOption[];
   // Shown only when one of these options is chosen (empty = no condition).
   conditionOptionIds: number[];
@@ -70,6 +74,17 @@ export interface BranchInfo {
   targetTitle: string;
 }
 
+// How a pre-consult answer fills the full assessment. Option map when both
+// option ids are set; text copy ("label: answer" line) when both are null.
+export interface PrefillRule {
+  preQuestionId: number;
+  preOptionId: number | null;
+  fullQuestionId: number;
+  fullOptionId: number | null;
+  label: string | null;
+  sortOrder: number;
+}
+
 export interface IntakeBank {
   sections: IntakeSection[];
   questions: IntakeQuestion[];
@@ -81,6 +96,7 @@ export interface IntakeBank {
   branches: Map<number, BranchInfo>;          // by edge id
   flowchartTitles: Map<string, string>;       // by slug
   screenBySlug: Map<string, IntakeQuestion>;  // Part 4 yes/no line per flowchart
+  prefill: PrefillRule[];
 }
 
 export interface Answer {
@@ -131,9 +147,9 @@ interface EdgeRow {
 }
 
 export async function fetchIntakeBank(): Promise<IntakeBank> {
-  const [sectionRows, questionRows, optionRows, conditionRows, flagRows, linkRows, chartRows] = await Promise.all([
-    fetchAll<{ id: number; key: string; title: string; intro: string | null }>(() =>
-      supabase.from('intake_sections').select('id, key, title, intro').order('sort_order')),
+  const [sectionRows, questionRows, optionRows, conditionRows, flagRows, linkRows, chartRows, prefillRows] = await Promise.all([
+    fetchAll<{ id: number; key: string; title: string; intro: string | null; form: IntakeForm }>(() =>
+      supabase.from('intake_sections').select('id, key, title, intro, form').order('sort_order')),
     fetchAll<QuestionRow>(() =>
       supabase.from('intake_questions')
         .select('id, section_id, key, prompt, guidance, answer_type, flowchart_slug, is_system_screen, generated, sort_order')
@@ -150,6 +166,10 @@ export async function fetchIntakeBank(): Promise<IntakeBank> {
       supabase.from('intake_edge_links').select('option_id, weight, link_kind, edge_id, flowchart_slug, to_node_key').order('option_id')),
     fetchAll<{ slug: string; title: string }>(() =>
       supabase.from('flowcharts').select('slug, title').order('sort_order')),
+    fetchAll<{ pre_question_id: number; pre_option_id: number | null; full_question_id: number; full_option_id: number | null; label: string | null; sort_order: number }>(() =>
+      supabase.from('intake_prefill')
+        .select('pre_question_id, pre_option_id, full_question_id, full_option_id, label, sort_order')
+        .order('sort_order').order('id')),
   ]);
 
   // Edge details (signs for option hints, labels for results)
@@ -210,15 +230,17 @@ export async function fetchIntakeBank(): Promise<IntakeBank> {
     conditions.get(c.question_id)!.push(c.option_id);
   }
 
+  const formBySection = new Map(sectionRows.map((s) => [s.id, s.form]));
   const questions: IntakeQuestion[] = questionRows.map((q) => ({
     id: q.id, sectionId: q.section_id, key: q.key, prompt: q.prompt, guidance: q.guidance,
     answerType: q.answer_type, flowchartSlug: q.flowchart_slug, isSystemScreen: q.is_system_screen,
     generated: q.generated,
+    form: formBySection.get(q.section_id) ?? 'full',
     options: optionsByQuestion.get(q.id) ?? [],
     conditionOptionIds: conditions.get(q.id) ?? [],
   }));
 
-  const sections: IntakeSection[] = sectionRows.map((s) => ({ id: s.id, key: s.key, title: s.title, intro: s.intro }));
+  const sections: IntakeSection[] = sectionRows.map((s) => ({ id: s.id, key: s.key, title: s.title, intro: s.intro, form: s.form }));
   const questionsBySection = new Map<number, IntakeQuestion[]>(sections.map((s) => [s.id, []]));
   for (const q of questions) questionsBySection.get(q.sectionId)?.push(q);
 
@@ -248,6 +270,11 @@ export async function fetchIntakeBank(): Promise<IntakeBank> {
     sections, questions, questionsBySection,
     questionById: new Map(questions.map((q) => [q.id, q])),
     optionById, herbFlags, links, branches, flowchartTitles, screenBySlug,
+    prefill: prefillRows.map((p) => ({
+      preQuestionId: p.pre_question_id, preOptionId: p.pre_option_id,
+      fullQuestionId: p.full_question_id, fullOptionId: p.full_option_id,
+      label: p.label, sortOrder: p.sort_order,
+    })),
   };
 }
 
@@ -349,7 +376,8 @@ export function computeResults(bank: IntakeBank, answers: Answers): IntakeResult
   const branchScores = new Map<number, BranchScore>();
 
   for (const q of bank.questions) {
-    if (!visible.has(q.id)) continue;
+    // The pre-consult form only feeds the full assessment; it is not scored itself.
+    if (q.form !== 'full' || !visible.has(q.id)) continue;
     for (const optId of answers[q.id]?.optionIds ?? []) {
       const o = bank.optionById.get(optId);
       if (!o) continue;
@@ -408,6 +436,75 @@ export function computeResults(bank: IntakeBank, answers: Answers): IntakeResult
     charts: [...charts.values()].sort((a, b) =>
       Number(b.screenedYes) - Number(a.screenedYes) || b.total - a.total),
   };
+}
+
+// ─── Pre-consult form -> full assessment ─────────────────────────────────────
+
+// A pre-consult answer as plain text: the typed text, the number, or the chosen labels.
+export function answerText(q: IntakeQuestion, a: Answer | undefined): string {
+  if (!a) return '';
+  if (q.answerType === 'text') return a.text?.trim() ?? '';
+  if (q.answerType === 'number') return a.number === undefined || a.number === null ? '' : String(a.number);
+  return q.options.filter((o) => a.optionIds.includes(o.id)).map((o) => o.label).join(', ');
+}
+
+// Copies the pre-consult answers to the full assessment. Fills only what is
+// still empty there (a multi question gains any missing options), so it never
+// overwrites what the practitioner has already entered and can be re-run.
+// Returns the new answers and how many full-assessment questions it filled.
+export function applyPrefill(bank: IntakeBank, answers: Answers): { answers: Answers; filled: number } {
+  const next: Answers = { ...answers };
+  const touched = new Set<number>();
+
+  // Option maps: collect every full option a chosen pre-consult option points at.
+  const candidates = new Map<number, number[]>();
+  for (const p of bank.prefill) {
+    if (p.preOptionId === null || p.fullOptionId === null) continue;
+    if (!answers[p.preQuestionId]?.optionIds.includes(p.preOptionId)) continue;
+    const list = candidates.get(p.fullQuestionId) ?? [];
+    if (!list.includes(p.fullOptionId)) list.push(p.fullOptionId);
+    candidates.set(p.fullQuestionId, list);
+  }
+  for (const [fullId, optionIds] of candidates) {
+    const q = bank.questionById.get(fullId);
+    if (!q) continue;
+    const current = next[fullId] ?? { optionIds: [] };
+    if (q.answerType === 'multi') {
+      const missing = optionIds.filter((id) => !current.optionIds.includes(id));
+      if (missing.length) {
+        next[fullId] = { ...current, optionIds: [...current.optionIds, ...missing] };
+        touched.add(fullId);
+      }
+    } else if (!current.optionIds.length) {
+      // Two answers for one single choice (prediabetes and type 2): the later
+      // option in the full question's list wins, which is the more serious one.
+      const order = new Map(q.options.map((o, i) => [o.id, i]));
+      const best = [...optionIds].sort((a, b) => (order.get(b) ?? -1) - (order.get(a) ?? -1))[0];
+      next[fullId] = { ...current, optionIds: [best] };
+      touched.add(fullId);
+    }
+  }
+
+  // Text copies: one line per answered pre-consult question, in rule order.
+  const lines = new Map<number, string[]>();
+  for (const p of [...bank.prefill].sort((a, b) => a.sortOrder - b.sortOrder)) {
+    if (p.preOptionId !== null) continue;
+    const pre = bank.questionById.get(p.preQuestionId);
+    if (!pre) continue;
+    const text = answerText(pre, answers[p.preQuestionId]);
+    if (!text) continue;
+    const list = lines.get(p.fullQuestionId) ?? [];
+    list.push(p.label ? `${p.label}: ${text}` : text);
+    lines.set(p.fullQuestionId, list);
+  }
+  for (const [fullId, list] of lines) {
+    const current = next[fullId] ?? { optionIds: [] };
+    if (current.text?.trim()) continue;
+    next[fullId] = { ...current, text: list.join('\n') };
+    touched.add(fullId);
+  }
+
+  return { answers: next, filled: touched.size };
 }
 
 // ─── Saved intakes (per user) ────────────────────────────────────────────────

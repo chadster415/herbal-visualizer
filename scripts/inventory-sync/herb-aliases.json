@@ -7,7 +7,7 @@
   "Chapparal": "Chaparral",
   "Cherry Bark": "Wild Cherry Bark",
   "Chrysanthemum": "Chrysanthemum Flower",
-  "Dandelion Leaf": "Dandelion",
+  "Dandelion Leaf": { "name": "Dandelion", "plant_part": "leaf" },
   "Dragonwell": "Tea",
   "Elder Leaf": "Elder",
   "Elder berry": "Elder",

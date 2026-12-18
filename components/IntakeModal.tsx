@@ -5,6 +5,9 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ClipboardDocumentCheckIcon,
+  DocumentArrowDownIcon,
+  DocumentArrowUpIcon,
+  DocumentDuplicateIcon,
   DocumentPlusIcon,
   MapIcon,
   ShieldExclamationIcon,
@@ -12,6 +15,7 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import {
+  applyPrefill,
   computeResults,
   deleteSavedIntake,
   fetchIntakeBank,
@@ -25,6 +29,7 @@ import {
   type Answer,
   type Answers,
   type IntakeBank,
+  type IntakeForm,
   type IntakeHerbFlag,
   type IntakeMeta,
   type IntakeOption,
@@ -34,6 +39,7 @@ import {
 import { IntakeResults } from './IntakeResults';
 
 const RESULTS = 'results';
+const FORM_LABELS: Record<IntakeForm, string> = { pre_consult: 'Pre-consult form', full: 'Full assessment' };
 
 interface Props {
   isOpen: boolean;
@@ -204,6 +210,7 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
   const [hasOpened, setHasOpened] = useState(false);
   const [bank, setBank] = useState<IntakeBank | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [form, setForm] = useState<IntakeForm>('full');
   const [step, setStep] = useState<string>('safety');
   const [answers, setAnswers] = useState<Answers>({});
   const [meta, setMeta] = useState<IntakeMeta>(blankMeta);
@@ -211,6 +218,7 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
   const [saved, setSaved] = useState<SavedIntakeSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) setHasOpened(true);
@@ -221,7 +229,8 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
     fetchIntakeBank()
       .then((b) => {
         setBank(b);
-        if (b.sections.length) setStep((s) => (b.sections.some((x) => x.key === s) ? s : b.sections[0].key));
+        const first = b.sections.find((x) => x.form === 'full');
+        if (first) setStep((s) => (b.sections.some((x) => x.key === s) ? s : first.key));
       })
       .catch((e) => setLoadError(e.message ?? String(e)));
   }, [hasOpened, bank]);
@@ -271,12 +280,80 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
 
   const confirmDiscard = () => !dirty || window.confirm('Discard unsaved changes to this intake?');
 
+  const firstSectionKey = (f: IntakeForm) => bank?.sections.find((s) => s.form === f)?.key ?? RESULTS;
+
+  const switchForm = (f: IntakeForm) => {
+    setForm(f);
+    setStep(firstSectionKey(f));
+  };
+
   const startNew = (skipConfirm = false) => {
     if (!skipConfirm && !confirmDiscard()) return;
     setAnswers({});
     setMeta(blankMeta());
     setDirty(false);
-    setStep(bank?.sections[0]?.key ?? 'safety');
+    setStep(firstSectionKey(form));
+  };
+
+  // ── Pre-consult form tools ──
+  const downloadBlankPdf = async () => {
+    if (!bank) return;
+    setBusy(true);
+    try {
+      const { buildBlankPreConsultPdf } = await import('@/lib/intake-pdf');
+      const bytes = await buildBlankPreConsultPdf(bank);
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'pre-consultation-intake.pdf';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setStatus({ kind: 'error', text: `Could not build the PDF: ${(e as Error).message}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Reads a filled PDF in the browser (nothing is uploaded) and replaces the
+  // pre-consult answers with what it holds.
+  const importFilledPdf = async (file: File) => {
+    if (!bank) return;
+    const preIds = new Set(bank.questions.filter((q) => q.form === 'pre_consult').map((q) => q.id));
+    const hasPre = Object.keys(answers).some((id) => preIds.has(Number(id)));
+    if (hasPre && !window.confirm('Replace the pre-consult answers already entered with the ones in this PDF?')) return;
+    setBusy(true);
+    try {
+      const { readFilledPreConsultPdf } = await import('@/lib/intake-pdf');
+      const res = await readFilledPreConsultPdf(bank, await file.arrayBuffer());
+      if (!res.fieldCount) {
+        setStatus({ kind: 'error', text: 'This PDF has no form fields (a scan or a printed copy). Enter the answers by hand.' });
+        return;
+      }
+      setAnswers((prev) => {
+        const next: Answers = {};
+        for (const [id, a] of Object.entries(prev)) if (!preIds.has(Number(id))) next[Number(id)] = a;
+        return { ...next, ...res.answers };
+      });
+      setMeta((m) => ({ ...m, clientLabel: m.clientLabel || res.clientName || '' }));
+      setDirty(true);
+      setStatus({ kind: 'ok', text: `Imported ${res.answeredCount} answer${res.answeredCount === 1 ? '' : 's'} from ${file.name}` });
+    } catch (e) {
+      setStatus({ kind: 'error', text: `Could not read the PDF: ${(e as Error).message}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyToFull = () => {
+    if (!bank) return;
+    const { answers: next, filled } = applyPrefill(bank, answers);
+    if (filled) {
+      setAnswers(next);
+      setDirty(true);
+    }
+    setStatus({ kind: 'ok', text: filled ? `Filled ${filled} question${filled === 1 ? '' : 's'} in the full assessment` : 'Nothing new to copy' });
+    switchForm('full');
   };
 
   const openSaved = async (id: number) => {
@@ -287,7 +364,15 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
       setAnswers(loaded.answers);
       setMeta(loaded.meta);
       setDirty(false);
-      setStep(RESULTS);
+      // Only the pre-consult form filled so far: open that; otherwise the summary.
+      const fullStarted = bank?.questions.some((q) => q.form === 'full' && loaded.answers[q.id]);
+      if (bank && !fullStarted && Object.keys(loaded.answers).length) {
+        setForm('pre_consult');
+        setStep(firstSectionKey('pre_consult'));
+      } else {
+        setForm('full');
+        setStep(RESULTS);
+      }
     } catch (e) {
       setStatus({ kind: 'error', text: (e as Error).message });
     } finally {
@@ -328,7 +413,8 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
 
   if (!hasOpened) return null;
 
-  const steps = bank ? [...bank.sections.map((s) => s.key), RESULTS] : [];
+  const formSections = bank?.sections.filter((s) => s.form === form) ?? [];
+  const steps = bank ? [...formSections.map((s) => s.key), ...(form === 'full' ? [RESULTS] : [])] : [];
   const stepIndex = steps.indexOf(step);
   const section = bank?.sections.find((s) => s.key === step) ?? null;
 
@@ -338,7 +424,8 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
   };
 
   const sectionQuestions = section ? (bank!.questionsBySection.get(section.id) ?? []).filter((q) => visible.has(q.id)) : [];
-  const referCount = results?.referrals.length ?? 0;
+  const referCount = form === 'full' ? results?.referrals.length ?? 0 : 0;
+  const isLastPreStep = form === 'pre_consult' && stepIndex === steps.length - 1;
 
   const renderQuestions = () => {
     if (!section) return null;
@@ -405,6 +492,20 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
           onChange={(e) => setMetaField('visitDate', e.target.value)}
           className="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
         />
+        <div className="flex rounded-md border border-gray-300 dark:border-gray-600 overflow-hidden text-sm" role="tablist" aria-label="Which form">
+          {(['pre_consult', 'full'] as IntakeForm[]).map((f) => (
+            <button
+              key={f}
+              type="button"
+              role="tab"
+              aria-selected={form === f}
+              onClick={() => form !== f && switchForm(f)}
+              className={`px-2.5 py-1 ${form === f ? 'bg-green-600 text-white' : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+            >
+              {FORM_LABELS[f]}
+            </button>
+          ))}
+        </div>
         <div className="flex-1" />
         {isLoggedIn ? (
           <>
@@ -462,7 +563,7 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
           {/* Section nav: sidebar on desktop, select on mobile */}
           <nav className="hidden lg:block w-64 shrink-0 border-r border-gray-200 dark:border-gray-700 overflow-y-auto py-3">
-            {bank.sections.map((s) => {
+            {formSections.map((s) => {
               const c = sectionCounts(s.id);
               return (
                 <button
@@ -478,16 +579,18 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={() => setStep(RESULTS)}
-              className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between gap-2 border-t border-gray-200 dark:border-gray-700 mt-2 ${
-                step === RESULTS ? 'bg-green-100 dark:bg-green-900/40 text-green-900 dark:text-green-200 font-medium' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
-              }`}
-            >
-              <span>Summary</span>
-              {referCount > 0 && <span className="text-xs font-semibold text-white bg-red-600 rounded-full px-1.5">{referCount}</span>}
-            </button>
+            {form === 'full' && (
+              <button
+                type="button"
+                onClick={() => setStep(RESULTS)}
+                className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between gap-2 border-t border-gray-200 dark:border-gray-700 mt-2 ${
+                  step === RESULTS ? 'bg-green-100 dark:bg-green-900/40 text-green-900 dark:text-green-200 font-medium' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
+                }`}
+              >
+                <span>Summary</span>
+                {referCount > 0 && <span className="text-xs font-semibold text-white bg-red-600 rounded-full px-1.5">{referCount}</span>}
+              </button>
+            )}
           </nav>
           <div className="lg:hidden px-4 pt-3">
             <select
@@ -495,16 +598,41 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
               onChange={(e) => setStep(e.target.value)}
               className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
             >
-              {bank.sections.map((s) => {
+              {formSections.map((s) => {
                 const c = sectionCounts(s.id);
                 return <option key={s.key} value={s.key}>{s.title}{c.total ? ` (${c.done}/${c.total})` : ''}</option>;
               })}
-              <option value={RESULTS}>Summary{referCount ? ` (${referCount} to refer)` : ''}</option>
+              {form === 'full' && <option value={RESULTS}>Summary{referCount ? ` (${referCount} to refer)` : ''}</option>}
             </select>
           </div>
 
           <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 py-4">
             <div className="max-w-3xl mx-auto space-y-3">
+              {form === 'pre_consult' && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-green-200 dark:border-green-900 bg-green-50 dark:bg-green-950/30 px-3 py-2 text-sm">
+                  <span className="text-green-900 dark:text-green-200 mr-auto">Send clients the PDF, then enter or import their answers here.</span>
+                  <button type="button" onClick={downloadBlankPdf} disabled={busy} className="flex items-center gap-1 px-2 py-1 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:border-green-500 disabled:opacity-50">
+                    <DocumentArrowDownIcon className="w-4 h-4" /> Blank PDF
+                  </button>
+                  <button type="button" onClick={() => pdfInputRef.current?.click()} disabled={busy} className="flex items-center gap-1 px-2 py-1 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:border-green-500 disabled:opacity-50">
+                    <DocumentArrowUpIcon className="w-4 h-4" /> Import filled PDF
+                  </button>
+                  <input
+                    ref={pdfInputRef}
+                    type="file"
+                    accept="application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) importFilledPdf(file);
+                    }}
+                  />
+                  <button type="button" onClick={copyToFull} disabled={busy} className="flex items-center gap-1 px-2 py-1 rounded-md bg-green-600 hover:bg-green-700 text-white disabled:opacity-50" title="Fill the full assessment from these answers. Only empty questions are filled.">
+                    <DocumentDuplicateIcon className="w-4 h-4" /> Copy to full assessment
+                  </button>
+                </div>
+              )}
               {referCount > 0 && step !== RESULTS && (
                 <button
                   type="button"
@@ -545,6 +673,15 @@ export function IntakeModal({ isOpen, onClose, isLoggedIn, onHerbSelect, onOpenF
                 >
                   <ArrowLeftIcon className="w-4 h-4" /> Back
                 </button>
+                {isLastPreStep && (
+                  <button
+                    type="button"
+                    onClick={copyToFull}
+                    className="flex items-center gap-1 px-4 py-2 rounded-md bg-green-600 hover:bg-green-700 text-white text-sm font-medium"
+                  >
+                    Copy to full assessment <ArrowRightIcon className="w-4 h-4" />
+                  </button>
+                )}
                 {stepIndex < steps.length - 1 && (
                   <button
                     type="button"

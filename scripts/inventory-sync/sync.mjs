@@ -18,7 +18,9 @@
 // Env: .env.prod and .env.local (NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY),
 //      INVENTORY_SYNC_EMAIL in .env.local (the account that owns the inventory).
 // Herb matching misses can be fixed in herb-aliases.json: { "<Obsidian herb name>": "<DB common_name>" },
-// or null to skip that herb on purpose. Names, not ids: local and prod herb ids can differ.
+// or { "name": "<DB common_name>", "plant_part": "<herbs.plant_part>" } when the DB has one row per
+// part (two "Dandelion": leaf and root), or null to skip that herb on purpose.
+// Names, not ids: local and prod herb ids can differ.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -148,13 +150,43 @@ function buildHerbMatcher(herbs, inUse) {
   const best = (hits) => [...hits].sort((a, b) => (inUse.get(b.id) ?? 0) - (inUse.get(a.id) ?? 0) || a.id - b.id)[0].id;
   const herbNotes = new Map();
 
-  return (name) => {
+  // Some herbs have one DB row per plant part (Rose hips / petal, Nettle leaf / root). Obsidian
+  // links the herb, not the part, so pick the part row from the note's Plant Part and file name.
+  const PART_WORDS = {
+    root: ['root'], leaf: ['leaf', 'leaves'], berry: ['berry', 'berries', 'fruit'], hips: ['hip', 'fruit'],
+    flower: ['flower', 'blossom'], flowers: ['flower', 'blossom'], petal: ['petal', 'flower', 'absolute'],
+    'leaf & flower': ['leaf', 'leaves', 'flower'], bark: ['bark'], straw: ['straw'], 'milky oats': ['milky'],
+    colloidal: ['colloidal'], 'whole herb': ['whole herb'],
+  };
+  const partScore = (h, text) => (PART_WORDS[String(h.plant_part ?? '').toLowerCase()] ?? []).filter((w) => text.includes(w)).length;
+  const byPartOf = (id, text) => {
+    const h = herbs.find((x) => x.id === id);
+    const siblings = byCommon.get(norm(h.common_name)) ?? [];
+    if (siblings.length < 2 || !text) return id;
+    const scored = siblings.map((s) => ({ id: s.id, score: partScore(s, text) })).sort((a, b) => b.score - a.score);
+    if (scored[0].score === 0 || scored[0].score === scored[1].score) return id; // no clear part: keep the default
+    return scored[0].id;
+  };
+
+  // partText: the note's file name, Name and Plant Part, lowercased
+  return (name, partText = '') => {
+    const id = resolve(name);
+    if (id == null || id === SKIP) return id;
+    const a = aliases[name];
+    if (a && typeof a === 'object' && a.plant_part) return id; // alias names the part explicitly
+    return byPartOf(id, partText);
+  };
+
+  function resolve(name) {
     // aliases map an Obsidian name to a DB common_name (null = skip on purpose)
     if (name in aliases) {
-      if (aliases[name] === null) return SKIP;
-      const hits = byCommon.get(norm(aliases[name]));
-      if (hits?.length) return best(hits);
-      console.log(`  ! alias "${name}" -> "${aliases[name]}": no herb with that name in this DB`);
+      const a = aliases[name];
+      if (a === null) return SKIP;
+      const target = typeof a === 'string' ? { name: a } : a;
+      const hits = (byCommon.get(norm(target.name)) ?? [])
+        .filter((h) => !target.plant_part || norm(h.plant_part) === norm(target.plant_part));
+      if (hits.length) return best(hits);
+      console.log(`  ! alias "${name}" -> ${JSON.stringify(a)}: no herb with that name${target.plant_part ? ' and plant_part' : ''} in this DB`);
       return null;
     }
     // 1. exact full common name
@@ -179,7 +211,7 @@ function buildHerbMatcher(herbs, inUse) {
     // 4. half of a slash name
     for (const n of [norm(name), ...names]) { const hits = byPart.get(n); if (hits?.length) return best(hits); }
     return null;
-  };
+  }
 }
 
 // ─── desired rows from the vault ─────────────────────────────────────────────
@@ -195,7 +227,9 @@ function readVault(matchHerb, herbName) {
 
     // distinct herbs; an unmatched link still counts, so a blend never passes as single-herb
     const distinct = new Map();
-    for (const l of links) { const id = matchHerb(l); distinct.set(id ?? `?${l}`, { id, link: l }); }
+    const parts = Array.isArray(fm['Plant Part']) ? fm['Plant Part'] : missing(fm['Plant Part']) ? [] : [fm['Plant Part']];
+    const partText = [file, fm.Name ?? '', ...parts].join(' ').toLowerCase();
+    for (const l of links) { const id = matchHerb(l, partText); distinct.set(id ?? `?${l}`, { id, link: l }); }
     if (distinct.size > 1) { problems.formulations.push(file); continue; } // formulations are skipped
     const [{ id: herb_id, link }] = distinct.values();
     if (herb_id === SKIP) continue;
@@ -248,7 +282,7 @@ async function ensureLocation(db, userId, pathToId, locPath, created) {
 
 async function syncObsidianToProd() {
   const userId = await userIdFor(prod, 'prod');
-  const herbs = await fetchAll(prod, 'herbs', 'id, common_name, latin_name');
+  const herbs = await fetchAll(prod, 'herbs', 'id, common_name, latin_name, plant_part');
   const herbName = new Map(herbs.map((h) => [h.id, h.common_name]));
 
   const cols = 'id, herb_id, preparation, cut, quantity, unit, location_id';
@@ -265,13 +299,25 @@ async function syncObsidianToProd() {
 
   const byKey = new Map(items.filter((i) => i.obsidian_key).map((i) => [i.obsidian_key, i]));
   const unlinked = items.filter((i) => !i.obsidian_key);
-  const inserts = [], updates = [], adopts = [];
+  const inserts = [], updates = [], adopts = [], rekeys = [];
 
   const pending = [];
   for (const d of desired) {
     d.location_id = await ensureLocation(prod, userId, pathToId, d.loc, createdLocs);
     const existing = byKey.get(d.obsidian_key);
-    if (!existing) { pending.push(d); continue; }
+    if (!existing) {
+      // same note and container, but the note now matches a different herb (alias fixed):
+      // move the row to the new herb instead of deleting it, so the app's quantity/notes stay
+      const [file, , n] = d.obsidian_key.split('#');
+      const moved = [...byKey.values()].find((i) => { const [f, , m] = i.obsidian_key.split('#'); return f === file && m === n; });
+      if (moved) {
+        rekeys.push({ id: moved.id, herb_id: d.herb_id, obsidian_key: d.obsidian_key, preparation: d.preparation, cut: d.cut,
+          location_id: d.location_id, from: moved.herb_id });
+        byKey.delete(moved.obsidian_key);
+        continue;
+      }
+      pending.push(d); continue;
+    }
     if (existing.preparation !== d.preparation || existing.cut !== d.cut || existing.location_id !== d.location_id) {
       updates.push({ id: existing.id, preparation: d.preparation, cut: d.cut, location_id: d.location_id, label: d.obsidian_key });
     }
@@ -309,7 +355,7 @@ async function syncObsidianToProd() {
   // herbs getting a new item must have an in-stock user_inventory row or the app won't show them
   const base = await fetchAll(prod, 'user_inventory', 'id, herb_id, in_stock', (q) => q.eq('user_id', userId));
   const baseByHerb = new Map(base.map((b) => [b.herb_id, b]));
-  const insertHerbs = [...new Set(inserts.map((i) => i.herb_id))];
+  const insertHerbs = [...new Set([...inserts, ...rekeys].map((i) => i.herb_id))];
   const baseInserts = insertHerbs.filter((h) => !baseByHerb.has(h));
   const baseFlags = insertHerbs.filter((h) => baseByHerb.get(h)?.in_stock === false);
 
@@ -322,12 +368,13 @@ async function syncObsidianToProd() {
 
   // report
   console.log(`\nObsidian -> prod  (${desired.length} rows from ${fs.readdirSync(INSTANCES_DIR).filter((f) => f.endsWith('.md')).length} notes)`);
-  console.log(`  insert ${inserts.length}, update ${updates.length}, delete ${deletes.length}, link existing ${adopts.length}, new locations ${createdLocs.length}`);
+  console.log(`  insert ${inserts.length}, update ${updates.length}, delete ${deletes.length}, link existing ${adopts.length}, herb changed ${rekeys.length}, new locations ${createdLocs.length}`);
   if (recounts.length) console.log(`  usage trackers recounted (new bottle added; check older bottles' amounts in the app): ${recounts.map((t) => `${herbName.get(t.herb_id)} (${t.preparation})`).join(', ')}`);
   if (baseInserts.length || baseFlags.length) console.log(`  herbs newly in stock: ${[...baseInserts, ...baseFlags].map((h) => herbName.get(h)).join(', ')}`);
   const show = (label, rows, fmt) => { if (rows.length && (VERBOSE || rows.length <= 25)) { console.log(`  ${label}:`); rows.forEach((r) => console.log(`    ${fmt(r)}`)); } };
   show('insert', inserts, (r) => `${herbName.get(r.herb_id)} - ${r.preparation}${r.cut ? `/${r.cut}` : ''} - ${r.quantity ?? '?'} ${r.unit ?? ''}  [${r.obsidian_key.split('#')[0]}]`);
   show('update', updates, (r) => r.label.split('#')[0]);
+  show('herb changed', rekeys, (r) => `${herbName.get(r.from)} #${r.from} -> ${herbName.get(r.herb_id)} #${r.herb_id}  [${r.obsidian_key.split('#')[0]}]`);
   show('delete', deletes, (r) => `${herbName.get(r.herb_id)} [${r.obsidian_key.split('#')[0]}]`);
   show('new locations', createdLocs, (r) => r);
   if (unlinked.length) console.log(`  ${unlinked.length} app-only items left as-is (no matching note)`);
@@ -355,6 +402,11 @@ async function syncObsidianToProd() {
     const { error } = await prod.from('user_inventory_items')
       .update({ obsidian_key: a.obsidian_key, preparation: a.preparation, cut: a.cut, location_id: a.location_id }).eq('id', a.id);
     if (error) fail(`link ${a.obsidian_key}: ${error.message}`);
+  }
+  for (const r of rekeys) {
+    const { error } = await prod.from('user_inventory_items').update({ herb_id: r.herb_id, obsidian_key: r.obsidian_key,
+      preparation: r.preparation, cut: r.cut, location_id: r.location_id, updated_at: new Date().toISOString() }).eq('id', r.id);
+    if (error) fail(`herb change ${r.obsidian_key}: ${error.message}`);
   }
   for (const u of updates) {
     const { error } = await prod.from('user_inventory_items')
