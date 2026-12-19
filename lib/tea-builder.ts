@@ -738,3 +738,19 @@ export function recipeGrams(rows: { herb: TeaHerb; quantity: string | null }[], 
   const sum = raw.reduce((s, x) => s + x, 0) || 1;
   return raw.map((x) => Math.max(0.05, Math.round((x / sum) * gramsPerCupTotal * 20) / 20));
 }
+
+/**
+ * Pick one option from a recipe's "choose one" group: the herb whose energetics best answer the person's
+ * constitution (and season), then one in stock, then the recipe's own order. With nothing set, the first
+ * in-stock option wins, else the recipe's first choice.
+ */
+export function pickChoiceOption(options: TeaHerb[], c: Constitution, season: Season | null, stock: Set<number>): TeaHerb {
+  const target = energeticTarget(c, season);
+  let best = options[0];
+  let bestKey = [-Infinity, -1];
+  for (const h of options) {
+    const key = [energeticFit(h, target), stock.has(h.id) ? 1 : 0];
+    if (key[0] > bestKey[0] || (key[0] === bestKey[0] && key[1] > bestKey[1])) { best = h; bestKey = key; }
+  }
+  return best;
+}

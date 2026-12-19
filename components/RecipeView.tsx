@@ -50,7 +50,7 @@ export function RecipeView({ bodySystemId, selectedRecipeId, onRecipeChange, onH
           recipes (
             id, name, description, preparation_label, instructions, taste, herbal_actions, sort_order, source,
             recipe_herbs (
-              id, herb_id, herb_name_override, quantity, sort_order,
+              id, herb_id, herb_name_override, quantity, sort_order, choice_group,
               herbs ( id, common_name, latin_name, plant_part )
             ),
             recipe_body_systems (
@@ -190,13 +190,24 @@ function RecipeDetail({
             <div>
               <p className="text-[10px] font-bold tracking-widest text-gray-400 uppercase mb-3">Ingredients</p>
               <ul className="space-y-2">
-                {recipe.recipe_herbs.map((rh) => {
+                {recipe.recipe_herbs.map((rh, i) => {
                   const herb = rh.herbs;
-                  const displayName = herb?.common_name ?? rh.herb_name_override ?? 'Unknown';
+                  // Choice groups ("pick one" alternatives): a heading before the group's first row, rows indented
+                  const group = rh.choice_group ?? null;
+                  const groupStart = group && recipe.recipe_herbs[i - 1]?.choice_group !== group;
+                  // Show the plant part when two ingredients share a name (Oat milky oats + Oat straw)
+                  const sameName = !!herb && recipe.recipe_herbs.some((x) => x.id !== rh.id && x.herbs?.common_name === herb.common_name);
+                  const displayName = herb ? `${herb.common_name}${sameName && herb.plant_part ? ` (${herb.plant_part.toLowerCase()})` : ''}` : rh.herb_name_override ?? 'Unknown';
                   const isLinked = !!herb?.id;
                   return (
-                    <li key={rh.id} className="flex items-baseline gap-2">
-                      <span className="text-xs text-gray-400 w-16 shrink-0 text-right">{rh.quantity}</span>
+                    <li key={rh.id} className={group ? 'pl-4' : undefined}>
+                      {groupStart && (
+                        <p className="-ml-4 mt-3 mb-1.5 text-xs font-semibold text-gray-600">
+                          {group.charAt(0).toUpperCase() + group.slice(1)} <span className="font-normal text-gray-400">(choose one, {rh.quantity})</span>
+                        </p>
+                      )}
+                      <div className="flex items-baseline gap-2">
+                      <span className="text-xs text-gray-400 w-16 shrink-0 text-right">{group ? (groupStart ? '' : 'or') : rh.quantity}</span>
                       {isLinked ? (
                         <button
                           onClick={() => onHerbClick?.(herb!.id)}
@@ -209,6 +220,7 @@ function RecipeDetail({
                           {displayName}
                         </span>
                       )}
+                      </div>
                     </li>
                   );
                 })}

@@ -315,6 +315,8 @@ export interface RecipeHerb {
   herb_name_override?: string | null;
   quantity: string;
   sort_order: number;
+  /** Rows sharing a group are alternatives: pick one (e.g. the Tea Blending Wheel's 'balance' / 'boost'). */
+  choice_group?: string | null;
   created_at: string;
 }
 
