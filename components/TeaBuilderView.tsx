@@ -15,12 +15,12 @@ import {
   alternativesForRole, batchGrams, blendEnergetics, blendPalatability, buildBlend, describeTilt,
   ADDITIVE_KIND_LABEL, SIX_TASTES, TASTE_INFO, additivePool, blendTasteProfile, missingTastes, suggestAdditives,
   flavorPool, gramsToTsp, herbDensity, makeItem, preparationFor, rescaleItem, safetyNotes,
-  scoreCandidates, targetPalatability, toParts, mooreTinctureDose,
+  scoreCandidates, targetPalatability, toParts, mooreTinctureDose, guessRole, recipeGrams,
   type BlendItem, type CompanionTincture, type BlendRole, type BuilderInput, type Candidate, type Constitution,
   type AdditiveKind, type DisorderLinks, type Goal, type Taste, type Season, type Suitability, type TeaHerb,
 } from '@/lib/tea-builder';
 import {
-  ArrowPathIcon, BookmarkIcon, CheckCircleIcon, ChevronRightIcon, ExclamationTriangleIcon, PlusIcon, TrashIcon, XMarkIcon,
+  ArrowPathIcon, BookmarkIcon, LinkIcon, CheckCircleIcon, DocumentDuplicateIcon, ChevronRightIcon, ExclamationTriangleIcon, PlusIcon, TrashIcon, XMarkIcon,
 } from '@heroicons/react/24/outline';
 
 interface Props {
@@ -43,6 +43,20 @@ interface RecipeRow {
   recipe_disorders: { disorder_id: number }[];
   recipe_seasons: { season: Season }[];
 }
+interface PairRow {
+  id: number;
+  herb1_id: number;
+  herb2_id: number;
+  source: string;
+  combined_summary: string | null;
+  herb_pair_indications: { indication: string; sort_order: number | null }[];
+}
+/** One side of a classic herb pair, seen from the other herb. */
+interface PairLink { otherId: number; source: string; note: string }
+
+/** "Priest & Priest, Herbal Medication (1982)" -> "Priest & Priest" */
+const shortSource = (s: string) => s.split(',')[0].replace(/\s*\(\d{4}\)$/, '').replace(/^"|"$/g, '').trim();
+
 interface SavedBlend {
   id: number;
   name: string;
@@ -79,6 +93,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
   const [systems, setSystems] = useState<SystemRow[]>([]);
   const [disorders, setDisorders] = useState<DisorderRow[]>([]);
   const [substitutes, setSubstitutes] = useState<SubstituteRow[]>([]);
+  const [pairs, setPairs] = useState<PairRow[]>([]);
   const [recipes, setRecipes] = useState<RecipeRow[]>([]);
   const [stock, setStock] = useState<Set<number>>(new Set());
   const [savedBlends, setSavedBlends] = useState<SavedBlend[]>([]);
@@ -112,13 +127,19 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
   const [tastingNotes, setTastingNotes] = useState('');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [loadedBlendId, setLoadedBlendId] = useState<number | null>(null);
+  // Set while the blend is a copy of a recipe: its description rides along and is saved with the blend
+  const [clonedFrom, setClonedFrom] = useState<{ id: number; name: string; skipped: string[] } | null>(null);
+  const [blendDescription, setBlendDescription] = useState('');
+  const [pairsOpenIndex, setPairsOpenIndex] = useState<number | null>(null);
+  const [showAllPairs, setShowAllPairs] = useState(false);
+  const blendRef = useRef<HTMLElement | null>(null);
 
   // ─── Load reference data ───────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [profilesRes, actionRows, systemsRes, disordersRes, subsRes, recipesRes] = await Promise.all([
+        const [profilesRes, actionRows, systemsRes, disordersRes, subsRes, recipesRes, pairsRes] = await Promise.all([
           supabase.from('herb_tea_profiles').select(
             'herb_id, tea_suitability, palatability, palatability_inferred, flavor_notes, aroma, color, seasons, tea_note, tastes, additive_kind, everyday_tcm, herbs ( id, common_name, latin_name, pinyin_name, synonyms, plant_part, temperature, moisture, tone, contraindications, is_tcm )',
           ),
@@ -135,8 +156,9 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
             recipe_disorders ( disorder_id ),
             recipe_seasons ( season )
           `).order('sort_order'),
+          supabase.from('herb_pairs').select('id, herb1_id, herb2_id, source, combined_summary, herb_pair_indications ( indication, sort_order )'),
         ]);
-        const err = profilesRes.error ?? systemsRes.error ?? disordersRes.error ?? subsRes.error ?? recipesRes.error;
+        const err = profilesRes.error ?? systemsRes.error ?? disordersRes.error ?? subsRes.error ?? recipesRes.error ?? pairsRes.error;
         if (err) throw new Error(err.message);
 
         const actionsByHerb = new Map<number, { name: string; systemId: number }[]>();
@@ -178,6 +200,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
         setDisorders(disordersRes.data ?? []);
         setSubstitutes(subsRes.data ?? []);
         setRecipes((recipesRes.data ?? []) as unknown as RecipeRow[]);
+        setPairs((pairsRes.data ?? []) as PairRow[]);
       } catch (e) {
         if (!cancelled) setLoadError(e instanceof Error ? e.message : 'Could not load tea data');
       } finally {
@@ -241,6 +264,21 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
   // ─── Derived ───────────────────────────────────────────────────────────────
   const herbById = useMemo(() => new Map(herbs.map((h) => [h.id, h])), [herbs]);
   const systemName = useMemo(() => new Map(systems.map((s) => [s.id, s.name])), [systems]);
+  // Classic herb pairs (herb_pairs), indexed from both sides. The note is the pair's summary, else its indications.
+  const pairsByHerb = useMemo(() => {
+    const m = new Map<number, PairLink[]>();
+    for (const p of pairs) {
+      const note = p.combined_summary?.trim()
+        || p.herb_pair_indications.slice().sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)).map((i) => i.indication).join('; ');
+      const source = shortSource(p.source);
+      for (const [a, b] of [[p.herb1_id, p.herb2_id], [p.herb2_id, p.herb1_id]]) {
+        const list = m.get(a) ?? [];
+        if (!list.some((x) => x.otherId === b)) list.push({ otherId: b, source, note });
+        m.set(a, list);
+      }
+    }
+    return m;
+  }, [pairs]);
 
   // Parent systems include their "X - Sub" children (Respiratory, Reproductive).
   const topSystems = useMemo(() => systems.filter((s) => !s.name.includes(' - ')), [systems]);
@@ -296,15 +334,21 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
     setTinctures([]);
     setEdited(false);
     setLoadedBlendId(null);
+    setClonedFrom(null);
+    setBlendDescription('');
     setSaveState('idle');
     setSwapIndex(null);
     // cupsPerDay intentionally left out: changing cups keeps the blend and only rescales the day totals
   }, [ready, teaCandidates, input, flavorCands, additiveCands, inputKey]);
 
+  useEffect(() => { setPairsOpenIndex(null); }, [items.length]);
+
   const regenerate = () => {
     setItems(buildBlend(teaCandidates, input, cupsPerDay, flavorCands, additiveCands));
     setEdited(false);
     setLoadedBlendId(null);
+    setClonedFrom(null);
+    setBlendDescription('');
     setSwapIndex(null);
   };
 
@@ -401,6 +445,35 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
       .slice(0, 4);
   }, [taste, items, teaCandidates, flavorCands]);
 
+  // Classic pairs: partners worth adding for each blend herb (tea-usable, not already in the blend, respecting
+  // the stock-only and TCM settings), and the same partners pooled across the whole blend for the Add panel.
+  const builderHerbIds = useMemo(() => new Set(builderHerbs.map((h) => h.id)), [builderHerbs]);
+  const pairPartners = (herbId: number): (PairLink & { herb: TeaHerb })[] => {
+    const inBlend = new Set(items.map((i) => i.herb.id));
+    return (pairsByHerb.get(herbId) ?? [])
+      .map((l) => ({ ...l, herb: herbById.get(l.otherId)! }))
+      .filter((l) => l.herb && !inBlend.has(l.otherId) && l.herb.suitability !== 'not_for_tea'
+        && builderHerbIds.has(l.otherId) && (!input.stockOnly || stock.has(l.otherId)))
+      .sort((a, b) => (goalRelevance.get(b.otherId) ?? 0) - (goalRelevance.get(a.otherId) ?? 0)
+        || Number(stock.has(b.otherId)) - Number(stock.has(a.otherId))
+        || Number(b.herb.suitability !== 'tincture_better') - Number(a.herb.suitability !== 'tincture_better'));
+  };
+  const pairSuggestions = (() => {
+    const m = new Map<number, { herb: TeaHerb; links: (PairLink & { withName: string })[] }>();
+    for (const it of items) {
+      for (const l of pairPartners(it.herb.id)) {
+        const e = m.get(l.otherId) ?? { herb: l.herb, links: [] };
+        e.links.push({ ...l, withName: it.herb.name });
+        m.set(l.otherId, e);
+      }
+    }
+    return [...m.values()].sort((a, b) => b.links.length - a.links.length
+      || (goalRelevance.get(b.herb.id) ?? 0) - (goalRelevance.get(a.herb.id) ?? 0)
+      || Number(stock.has(b.herb.id)) - Number(stock.has(a.herb.id))
+      || b.herb.palatability - a.herb.palatability);
+  })();
+  const pairTitle = (l: PairLink) => `Classic pair (${l.source})${l.note ? `: ${l.note}` : ''}`;
+
   // ─── Editing ───────────────────────────────────────────────────────────────
   const updateItems = (next: BlendItem[]) => { setItems(next); setEdited(true); setSaveState('idle'); };
 
@@ -420,10 +493,10 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
     setSwapIndex(null);
   };
 
-  const addHerb = (herbId: number, role: BlendRole) => {
+  const addHerb = (herbId: number, role: BlendRole, reason?: string) => {
     const c = candidateFor(herbId);
     if (!c) return;
-    updateItems([...items, makeItem(c, role, items.length, cupsPerDay)]);
+    updateItems([...items, makeItem(c, role, items.length, cupsPerDay, reason)]);
     setAddOpen(false);
     setAddQuery('');
   };
@@ -437,6 +510,13 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
     setSaveState('idle');
     setAddOpen(false);
     setAddQuery('');
+  };
+  // Add a pair partner: tincture-better herbs go to the companion tinctures, the rest join the tea in their likeliest role
+  const addPartner = (herb: TeaHerb, withName: string, source: string) => {
+    if (herb.suitability === 'tincture_better') { addTincture(herb.id); return; }
+    const cand = candidates.find((c) => c.herb.id === herb.id);
+    addHerb(herb.id, guessRole(herb, cand), `Pairs with ${withName} (${source})`);
+    setPairsOpenIndex(null);
   };
   const updateTinctures = (next: CompanionTincture[]) => { setTinctures(next); setEdited(true); setSaveState('idle'); };
 
@@ -464,7 +544,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
       user_id: user.id,
       name: blendName.trim() || goalText || 'My tea blend',
       goal: goalText,
-      params: { goal, systemId, disorderId, season, constitution, taste, cupsPerDay, tinctures, includeTcm },
+      params: { goal, systemId, disorderId, season, constitution, taste, cupsPerDay, tinctures, includeTcm, description: blendDescription.trim() || undefined, clonedFromRecipeId: clonedFrom?.id },
       herbs: items.map((i) => ({ herb_id: i.herb.id, name: i.herb.name, role: i.role, grams_per_cup: i.gramsPerCup })),
       instructions: [
         prep.method, ...prep.steps,
@@ -483,7 +563,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
   };
 
   const loadBlend = (b: SavedBlend) => {
-    const p = b.params as { goal?: Goal; systemId?: number | null; disorderId?: number | null; season?: Season | null; constitution?: Constitution; taste?: number; cupsPerDay?: number; tinctures?: CompanionTincture[]; includeTcm?: boolean };
+    const p = b.params as { goal?: Goal; systemId?: number | null; disorderId?: number | null; season?: Season | null; constitution?: Constitution; taste?: number; cupsPerDay?: number; tinctures?: CompanionTincture[]; includeTcm?: boolean; description?: string };
     const g = p.goal ?? goal;
     const c = p.constitution ?? constitution;
     const t = p.taste ?? taste;
@@ -514,8 +594,61 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
     setEdited(true);
     setBlendName(b.name);
     setTastingNotes(b.tasting_notes);
+    setBlendDescription(p.description ?? '');
+    setClonedFrom(null);
     setLoadedBlendId(b.id);
     setSaveState('idle');
+  };
+
+  // Copy a recipe into the blend editor as a new, unsaved blend ("<name> clone"). The current goal and
+  // constitution stay when one is chosen; otherwise the goal comes from the recipe (disorder, body system, season).
+  const cloneRecipe = (r: RecipeRow) => {
+    const rows: { herb: TeaHerb; quantity: string | null }[] = [];
+    const skipped: string[] = [];
+    for (const rh of r.recipe_herbs.slice().sort((a, b) => a.sort_order - b.sort_order)) {
+      const herb = rh.herb_id != null ? herbById.get(rh.herb_id) : undefined;
+      if (!herb) { skipped.push(rh.herbs?.common_name ?? rh.herb_name_override ?? '?'); continue; }
+      if (rows.some((x) => x.herb.id === herb.id)) continue; // same herb listed twice: keep the first amount
+      rows.push({ herb, quantity: rh.quantity });
+    }
+    const grams = recipeGrams(rows);
+    const cloned: BlendItem[] = rows.map((row, i) => {
+      const cand = candidates.find((c) => c.herb.id === row.herb.id);
+      const role = guessRole(row.herb, cand);
+      const base = cand ?? { herb: row.herb, inStock: stock.has(row.herb.id), relevantActions: [...new Set(row.herb.actions.map((a) => a.name))] };
+      return { ...makeItem(base, role, i, cupsPerDay), gramsPerCup: grams[i] };
+    });
+
+    if (ready) {
+      setItems(cloned); // inputs unchanged, so the rebuild effect won't fire
+    } else {
+      const dis = r.recipe_disorders.map((d) => disorders.find((x) => x.id === d.disorder_id)).find(Boolean);
+      const sysId = r.recipe_body_systems[0]?.body_system_id;
+      const sysName = sysId != null ? systemName.get(sysId) : undefined;
+      // Sub-systems ("Respiratory - Upper") aren't offered in the picker: use the parent
+      const parentId = sysName?.includes(' - ') ? topSystems.find((s) => s.name === sysName.split(' - ')[0])?.id ?? sysId : sysId;
+      const sea = r.recipe_seasons[0]?.season ?? null;
+      const g: Goal = dis ? 'disorder' : parentId != null ? 'system' : 'season';
+      const nextSys = g === 'system' ? parentId ?? null : systemId;
+      const nextDis = g === 'disorder' ? dis!.id : disorderId;
+      const nextSea = g === 'season' ? sea : season;
+      setGoal(g);
+      setSystemId(nextSys);
+      setDisorderId(nextDis);
+      if (g === 'disorder') setDisorderQuery(dis!.name);
+      setSeason(nextSea);
+      pendingRestore.current = { key: keyFor(g, nextSys, nextDis, nextSea, constitution, taste, includeTcm), items: cloned };
+    }
+    setTinctures([]);
+    setEdited(true);
+    setSwapIndex(null);
+    setBlendName(`${r.name} clone`);
+    setBlendDescription(r.description ?? '');
+    setTastingNotes('');
+    setClonedFrom({ id: r.id, name: r.name, skipped });
+    setLoadedBlendId(null);
+    setSaveState('idle');
+    setTimeout(() => blendRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
   };
 
   const deleteBlend = async (id: number) => {
@@ -779,12 +912,16 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {(showAllRecipes ? filteredRecipes : filteredRecipes.slice(0, 6)).map(({ recipe, why, have, total, match, missing }) => (
-                  <button
+                  <div
                     key={recipe.id}
+                    className={`flex flex-col ${match > 0 || !ready
+                      ? `${CARD} hover:border-green-400 transition-colors`
+                      : 'rounded-xl border-2 border-dashed border-amber-300 dark:border-amber-700 bg-amber-50/60 dark:bg-gray-800/60 hover:border-amber-500 transition-colors'} ${clonedFrom?.id === recipe.id ? 'ring-2 ring-green-400' : ''}`}
+                  >
+                  <button
                     onClick={() => onRecipeClick(recipe.id, recipe.recipe_body_systems[0]?.body_system_id ?? 0)}
-                    className={match > 0 || !ready
-                      ? `${CARD} p-3 text-left hover:border-green-400 transition-colors`
-                      : 'rounded-xl border-2 border-dashed border-amber-300 dark:border-amber-700 bg-amber-50/60 dark:bg-gray-800/60 p-3 text-left hover:border-amber-500 transition-colors'}
+                    title="Open the recipe"
+                    className="flex-1 p-3 pb-2 text-left"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-semibold text-gray-800 dark:text-gray-100">{recipe.name}</span>
@@ -808,6 +945,16 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                       </p>
                     )}
                   </button>
+                  <div className="px-3 pb-2 flex justify-end">
+                    <button
+                      onClick={() => cloneRecipe(recipe)}
+                      title="Copy this recipe into the blend editor below to change it and save it as your own blend"
+                      className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-md border border-green-300 dark:border-gray-600 text-green-800 dark:text-green-300 hover:bg-green-50 dark:hover:bg-gray-700"
+                    >
+                      <DocumentDuplicateIcon className="w-3.5 h-3.5" /> Clone to blend
+                    </button>
+                  </div>
+                  </div>
                 ))}
               </div>
               {filteredRecipes.length > 6 && (
@@ -827,11 +974,14 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
           ) : (
             <>
 
-              <section className={`${CARD} p-4 sm:p-5`}>
+              <section ref={blendRef} className={`${CARD} p-4 sm:p-5 scroll-mt-4`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div>
-                    <h3 className="text-lg font-semibold text-green-800 dark:text-green-300">Suggested blend</h3>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">{goalText}{edited ? ' · edited' : ''}</p>
+                    <h3 className="text-lg font-semibold text-green-800 dark:text-green-300">{clonedFrom ? (blendName.trim() || `${clonedFrom.name} clone`) : 'Suggested blend'}</h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      {clonedFrom ? <>Cloned from recipe <button onClick={() => onRecipeClick(clonedFrom.id, recipes.find((x) => x.id === clonedFrom.id)?.recipe_body_systems[0]?.body_system_id ?? 0)} className="underline hover:no-underline">{clonedFrom.name}</button> · {goalText}</> : goalText}
+                      {edited && !clonedFrom ? ' · edited' : ''}
+                    </p>
                   </div>
                   <div className="flex gap-2">
                     <button onClick={() => setAddOpen((o) => !o)} className="px-3 py-1.5 rounded-lg text-sm border border-green-300 text-green-800 dark:text-green-300 hover:bg-green-50 dark:hover:bg-gray-700 flex items-center gap-1">
@@ -842,6 +992,18 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                     </button>
                   </div>
                 </div>
+
+                {(clonedFrom || blendDescription) && (
+                  <div className="mb-3 space-y-1.5">
+                    {blendDescription && <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line">{blendDescription}</p>}
+                    {clonedFrom && (
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        Amounts follow the recipe&apos;s proportions, scaled to about 5 g per cup; roles are the builder&apos;s best guess for each herb. Change anything, then save it as a new blend.
+                        {clonedFrom.skipped.length > 0 && <> Not carried over (no tea data): {clonedFrom.skipped.join(', ')}.</>}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <details className="mb-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 px-3 py-2 text-sm">
                   <summary className="cursor-pointer text-green-800 dark:text-green-300">What do the roles mean?</summary>
@@ -880,6 +1042,35 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                       {addPool.map((h) => renderAddChip(h))}
                       {!addPool.length && <span className="text-xs text-gray-400">No tea herbs match.</span>}
                     </div>
+                    {!addQuery.trim() && pairSuggestions.length > 0 && (
+                      <div className="mt-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                          Classic pairings for your blend
+                          <span className="normal-case font-normal tracking-normal"> - partners of herbs already in it; ★ also fits your goal</span>
+                        </p>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {(showAllPairs ? pairSuggestions : pairSuggestions.slice(0, 6)).map(({ herb: h, links }) => (
+                            <button
+                              key={h.id}
+                              onClick={() => addPartner(h, links[0].withName, links[0].source)}
+                              title={links.map((l) => `${l.withName}: ${pairTitle(l)}`).join('\n') + (h.suitability === 'tincture_better' ? '\nAdds as a companion tincture (extracts poorly in water)' : '')}
+                              className="inline-flex items-center gap-1 rounded-full border border-teal-200 dark:border-teal-800 bg-white dark:bg-gray-800 px-2 py-0.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-teal-50 dark:hover:bg-teal-900/30"
+                            >
+                              {(goalRelevance.get(h.id) ?? 0) > 0 && <span className="text-green-700 dark:text-green-400 text-xs">★</span>}
+                              {h.name}
+                              {stock.has(h.id) && <CheckCircleIcon className="w-3.5 h-3.5 text-green-600" />}
+                              <span className="text-[11px] text-teal-700 dark:text-teal-300">pairs with {links.map((l) => l.withName.replace(/ \(.*\)$/, '')).join(' & ')}</span>
+                              {h.suitability === 'tincture_better' && <span className="text-[10px] px-1 rounded bg-purple-100 text-purple-800">tincture</span>}
+                            </button>
+                          ))}
+                        </div>
+                        {pairSuggestions.length > 6 && (
+                          <button onClick={() => setShowAllPairs((v) => !v)} className="mt-1 text-xs text-green-800 dark:text-green-300 underline hover:no-underline">
+                            {showAllPairs ? 'Show fewer' : `Show all ${pairSuggestions.length} pairings`}
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {!addQuery.trim() && (
                       <div className="mt-3 space-y-2">
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
@@ -945,6 +1136,8 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                           const r = it.doseRange;
                           const doseFlag = r ? (perDay > r.max * 1.05 ? 'above' : perDay < r.min * 0.5 && it.role !== 'flavor' ? 'low' : null) : null;
                           const subs = !it.inStock && isLoggedIn ? substitutesFor(it.herb.id).filter((s) => s.inStock && !items.some((x) => x.herb.id === s.id)) : [];
+                          const pairedInBlend = (pairsByHerb.get(it.herb.id) ?? []).filter((l) => items.some((x) => x.herb.id === l.otherId));
+                          const partners = pairPartners(it.herb.id);
                           const alts = swapIndex === idx ? alternativesForRole(teaCandidates.concat(it.role === 'flavor' ? flavorCands : []), it.role, new Set(items.map((x) => x.herb.id))) : [];
                           return (
                             <tr key={`${it.herb.id}-${idx}`} className="border-b border-gray-50 dark:border-gray-700/50 align-top">
@@ -971,7 +1164,25 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                                     </span>
                                   )}
                                   <PalDots value={it.herb.palatability} inferred={it.herb.palatabilityInferred} />
+                                  {partners.length > 0 && (
+                                    <button
+                                      onClick={() => setPairsOpenIndex(pairsOpenIndex === idx ? null : idx)}
+                                      title={`Classic partners for ${it.herb.name} from the pairing sources`}
+                                      className={`text-[10px] px-1 rounded border inline-flex items-center gap-0.5 ${pairsOpenIndex === idx ? 'border-teal-500 bg-teal-50 text-teal-800 dark:bg-teal-900/40 dark:text-teal-200' : 'border-teal-200 text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-900/30'}`}
+                                    >
+                                      <LinkIcon className="w-3 h-3" /> {partners.length} pair{partners.length === 1 ? '' : 's'}
+                                    </button>
+                                  )}
                                 </div>
+                                {pairedInBlend.length > 0 && (
+                                  <div className="mt-0.5 flex flex-wrap gap-1">
+                                    {pairedInBlend.map((l) => (
+                                      <span key={l.otherId} title={pairTitle(l)} className="inline-flex items-center gap-0.5 text-[10px] px-1.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 dark:bg-teal-900/30 dark:text-teal-200 dark:border-teal-800 cursor-help">
+                                        <LinkIcon className="w-3 h-3" /> Classic pair with {herbById.get(l.otherId)?.name ?? 'another herb'} ({l.source})
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                                 <p className="text-xs text-gray-500 dark:text-gray-400">{it.reason}</p>
                                 <p className="text-[11px] text-gray-400">{[it.herb.temperature, it.herb.moisture, it.herb.tone].filter((x) => x && x !== 'neutral').join(', ') || 'neutral'}{it.herb.flavors.length ? ` · ${it.herb.flavors.slice(0, 3).join(', ')}` : ''}</p>
                                 {subs.length > 0 && (
@@ -984,6 +1195,28 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                                       </span>
                                     ))}
                                   </p>
+                                )}
+                                {pairsOpenIndex === idx && (
+                                  <ul className="mt-1.5 space-y-1 rounded-lg border border-teal-100 dark:border-teal-900 bg-teal-50/50 dark:bg-teal-950/20 p-2">
+                                    {partners.map((l) => (
+                                      <li key={l.otherId} className="flex items-start gap-2 text-xs">
+                                        <button
+                                          onClick={() => addPartner(l.herb, it.herb.name, l.source)}
+                                          title={l.herb.suitability === 'tincture_better' ? 'Add as a companion tincture (extracts poorly in water)' : 'Add to the tea'}
+                                          className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-teal-300 text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/40"
+                                        >
+                                          <PlusIcon className="w-3 h-3" /> {l.herb.suitability === 'tincture_better' ? 'Tincture' : 'Add'}
+                                        </button>
+                                        <span className="text-gray-700 dark:text-gray-300">
+                                          <button onClick={() => onHerbClick(l.otherId)} className="font-medium hover:underline">{l.herb.name}</button>
+                                          {stock.has(l.otherId) && <CheckCircleIcon className="inline w-3.5 h-3.5 ml-0.5 text-green-600" />}
+                                          {(goalRelevance.get(l.otherId) ?? 0) > 0 && <span className="ml-0.5 text-green-700 dark:text-green-400" title="Also acts on your goal">★</span>}
+                                          <span className="text-gray-400"> · {l.source}</span>
+                                          {l.note && <span className="block text-gray-500 dark:text-gray-400">{l.note}</span>}
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
                                 )}
                                 {swapIndex === idx && (
                                   <div className="mt-1.5 flex flex-wrap gap-1">
@@ -1178,6 +1411,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                             <BookmarkIcon className="w-4 h-4" /> {loadedBlendId ? 'Update blend' : 'Save blend'}
                           </button>
                         </div>
+                        <textarea value={blendDescription} onChange={(e) => { setBlendDescription(e.target.value); setSaveState('idle'); }} rows={2} placeholder="Description: what the blend is for…" className="w-full rounded-lg border border-green-200 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm" />
                         <textarea value={tastingNotes} onChange={(e) => setTastingNotes(e.target.value)} rows={2} placeholder="Tasting notes: how it tasted, steep time, what to change next time…" className="w-full rounded-lg border border-green-200 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm" />
                         {saveState === 'saved' && <p className="text-xs text-green-700">Saved.</p>}
                         {saveState === 'error' && <p className="text-xs text-red-600">Could not save the blend.</p>}

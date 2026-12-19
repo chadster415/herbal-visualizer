@@ -686,3 +686,55 @@ export function safetyNotes(items: BlendItem[]): string[] {
 export function batchGrams(items: BlendItem[], cupsPerDay: number, days: number): { herb: TeaHerb; grams: number }[] {
   return items.map((i) => ({ herb: i.herb, grams: Math.round(i.gramsPerCup * cupsPerDay * days * 10) / 10 }));
 }
+
+// ─── Cloning a recipe into the editor ────────────────────────────────────────
+
+const QTY_UNITS: [RegExp, 'part' | 'volume', number][] = [
+  [/^parts?\b/, 'part', 1],
+  [/^(cups?)\b/, 'volume', 48],
+  [/^(tbsps?|tablespoons?)\b/, 'volume', 3],
+  [/^(tsps?|teaspoons?)\b/, 'volume', 1],
+];
+
+/** A recipe quantity ("1.5 parts", "1/2 cup", "1 1/2 tbsp") as an amount and unit kind; null when it has no usable amount. */
+export function parseRecipeQuantity(q: string | null): { amount: number; kind: 'part' | 'volume' } | null {
+  if (!q) return null;
+  const m = q.trim().toLowerCase().match(/^(\d+(?:\.\d+)?)(?:\s+(\d+)\/(\d+)|\/(\d+))?(?:\s*-\s*\d+(?:\.\d+)?(?:\/\d+)?)?\s+(.*)$/);
+  if (!m) return null;
+  let amount = Number(m[1]);
+  if (m[2] && m[3]) amount += Number(m[2]) / Number(m[3]);
+  else if (m[4]) amount /= Number(m[4]);
+  if (!amount) return null;
+  const unit = QTY_UNITS.find(([re]) => re.test(m[5]));
+  return unit ? { amount: amount * unit[2], kind: unit[1] } : null;
+}
+
+/** The role a herb most likely plays: its strongest role for the current goal, else from all its actions, else Flavor or Support. */
+export function guessRole(herb: TeaHerb, cand?: Candidate): BlendRole {
+  if (cand) {
+    const best = ROLES.reduce((a, b) => (cand.roleStrength[b] > cand.roleStrength[a] ? b : a));
+    if (cand.roleStrength[best] > 0) return best;
+  }
+  const counts = new Map<Role, number>();
+  for (const a of herb.actions) for (const r of rolesForAction(a.name)) counts.set(r, (counts.get(r) ?? 0) + 1);
+  const top = [...counts].sort((a, b) => b[1] - a[1])[0];
+  if (top) return top[0];
+  return herb.additiveKind || herb.palatability >= 4 ? 'flavor' : 'support';
+}
+
+/**
+ * Grams per cup for each recipe herb, keeping the recipe's proportions. Parts and volumes are by volume,
+ * so light herbs (flowers, leaves) weigh less per part than dense roots and seeds. The blend is scaled to
+ * 5 g per cup (inside the course's 2-8 g window). Unreadable amounts get the median share.
+ */
+export function recipeGrams(rows: { herb: TeaHerb; quantity: string | null }[], gramsPerCupTotal = 5): number[] {
+  const parsed = rows.map((r) => parseRecipeQuantity(r.quantity));
+  const kinds = new Set(parsed.filter(Boolean).map((p) => p!.kind));
+  // Parts and spoon/cup measures can't be compared with each other: treat a mixed recipe as equal parts
+  const usable = kinds.size === 1 ? parsed.map((p) => p?.amount ?? null) : parsed.map(() => null);
+  const known = usable.filter((x): x is number => x != null).sort((a, b) => a - b);
+  const fallback = known.length ? known[Math.floor(known.length / 2)] : 1;
+  const raw = rows.map((r, i) => (usable[i] ?? fallback) / gramsToTsp(1, herbDensity(r.herb)));
+  const sum = raw.reduce((s, x) => s + x, 0) || 1;
+  return raw.map((x) => Math.max(0.05, Math.round((x / sum) * gramsPerCupTotal * 20) / 20));
+}
