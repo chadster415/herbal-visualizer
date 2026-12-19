@@ -7,7 +7,7 @@
 //
 // Step 1 (Obsidian -> prod), keyed by user_inventory_items.obsidian_key:
 //   - new note (or new herb / extra container in a note) -> insert with its starting quantity
-//   - existing row -> update only what Obsidian owns: preparation, cut, location
+//   - existing row -> update only what Obsidian owns: preparation, cut, location, cost per lb
 //     (quantity, unit and notes belong to the app once the row exists)
 //   - note deleted or moved to Archive -> row deleted
 //   - rows with no obsidian_key (added in the app) are never touched
@@ -122,6 +122,13 @@ function prepAndCut(forms) {
   const cut = f.find((x) => DRY_CUTS.includes(x));
   if (cut) return { preparation: 'dried', cut };
   return { preparation: 'other', cut: null };
+}
+
+// "Cost per lb": "$12.50", "12.5", "$1,200" -> 12.5; blank or unparseable -> null
+function parseCost(raw) {
+  if (Array.isArray(raw) || missing(raw)) return null;
+  const n = Number(String(raw).replace(/[$,\s]/g, ''));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
 }
 
 function unitFor(rawUnit, preparation) {
@@ -247,8 +254,9 @@ function readVault(matchHerb, herbName) {
     const quantity = Number.isFinite(vol) && vol >= 0 ? vol : null;
     const unit = unitFor(fm.Unit, preparation);
     const count = Math.max(1, Math.round(Number(fm.Quantity) >= 1 ? Number(fm.Quantity) : 1));
+    const cost_per_lb = parseCost(fm['Cost per lb']);
     for (let n = 1; n <= count; n++) {
-      desired.push({ obsidian_key: `${file}#${herb_id}#${n}`, herb_id, preparation, cut, quantity, unit, loc, notes: '' });
+      desired.push({ obsidian_key: `${file}#${herb_id}#${n}`, herb_id, preparation, cut, quantity, unit, loc, cost_per_lb, notes: '' });
     }
   }
   return { desired, problems };
@@ -285,7 +293,7 @@ async function syncObsidianToProd() {
   const herbs = await fetchAll(prod, 'herbs', 'id, common_name, latin_name, plant_part');
   const herbName = new Map(herbs.map((h) => [h.id, h.common_name]));
 
-  const cols = 'id, herb_id, preparation, cut, quantity, unit, location_id';
+  const cols = 'id, herb_id, preparation, cut, quantity, unit, location_id, cost_per_lb';
   const { error: colErr } = await prod.from('user_inventory_items').select('obsidian_key').limit(1);
   if (colErr && !DRY) fail(`prod is missing migration 539 (${colErr.message})`);
   if (colErr) console.log('(prod has no obsidian_key column yet: previewing as if migration 539 were applied)');
@@ -312,14 +320,15 @@ async function syncObsidianToProd() {
       const moved = [...byKey.values()].find((i) => { const [f, , m] = i.obsidian_key.split('#'); return f === file && m === n; });
       if (moved) {
         rekeys.push({ id: moved.id, herb_id: d.herb_id, obsidian_key: d.obsidian_key, preparation: d.preparation, cut: d.cut,
-          location_id: d.location_id, from: moved.herb_id });
+          location_id: d.location_id, cost_per_lb: d.cost_per_lb, from: moved.herb_id });
         byKey.delete(moved.obsidian_key);
         continue;
       }
       pending.push(d); continue;
     }
-    if (existing.preparation !== d.preparation || existing.cut !== d.cut || existing.location_id !== d.location_id) {
-      updates.push({ id: existing.id, preparation: d.preparation, cut: d.cut, location_id: d.location_id, label: d.obsidian_key });
+    const oldCost = existing.cost_per_lb == null ? null : Number(existing.cost_per_lb);
+    if (existing.preparation !== d.preparation || existing.cut !== d.cut || existing.location_id !== d.location_id || oldCost !== d.cost_per_lb) {
+      updates.push({ id: existing.id, preparation: d.preparation, cut: d.cut, location_id: d.location_id, cost_per_lb: d.cost_per_lb, label: d.obsidian_key });
     }
     byKey.delete(d.obsidian_key);
   }
@@ -340,7 +349,7 @@ async function syncObsidianToProd() {
       if (adopted.has(d)) continue;
       const idx = unlinked.findIndex((i) => i.herb_id === d.herb_id && i.preparation === d.preparation && pass(i, d));
       if (idx < 0) continue;
-      adopts.push({ id: unlinked[idx].id, obsidian_key: d.obsidian_key, preparation: d.preparation, cut: d.cut, location_id: d.location_id });
+      adopts.push({ id: unlinked[idx].id, obsidian_key: d.obsidian_key, preparation: d.preparation, cut: d.cut, location_id: d.location_id, cost_per_lb: d.cost_per_lb });
       unlinked.splice(idx, 1);
       adopted.add(d);
     }
@@ -348,7 +357,7 @@ async function syncObsidianToProd() {
   for (const d of pending) {
     if (adopted.has(d)) continue;
     inserts.push({ user_id: userId, herb_id: d.herb_id, preparation: d.preparation, cut: d.cut,
-      quantity: d.quantity, unit: d.unit, location_id: d.location_id, notes: d.notes, obsidian_key: d.obsidian_key });
+      quantity: d.quantity, unit: d.unit, location_id: d.location_id, cost_per_lb: d.cost_per_lb, notes: d.notes, obsidian_key: d.obsidian_key });
   }
   const deletes = [...byKey.values()];
 
@@ -400,17 +409,17 @@ async function syncObsidianToProd() {
   if (deletes.length > MAX_DELETES && !ALLOW_DELETES) fail(`${deletes.length} rows would be deleted. Check the vault path, then re-run with --allow-deletes`);
   for (const a of adopts) {
     const { error } = await prod.from('user_inventory_items')
-      .update({ obsidian_key: a.obsidian_key, preparation: a.preparation, cut: a.cut, location_id: a.location_id }).eq('id', a.id);
+      .update({ obsidian_key: a.obsidian_key, preparation: a.preparation, cut: a.cut, location_id: a.location_id, cost_per_lb: a.cost_per_lb }).eq('id', a.id);
     if (error) fail(`link ${a.obsidian_key}: ${error.message}`);
   }
   for (const r of rekeys) {
     const { error } = await prod.from('user_inventory_items').update({ herb_id: r.herb_id, obsidian_key: r.obsidian_key,
-      preparation: r.preparation, cut: r.cut, location_id: r.location_id, updated_at: new Date().toISOString() }).eq('id', r.id);
+      preparation: r.preparation, cut: r.cut, location_id: r.location_id, cost_per_lb: r.cost_per_lb, updated_at: new Date().toISOString() }).eq('id', r.id);
     if (error) fail(`herb change ${r.obsidian_key}: ${error.message}`);
   }
   for (const u of updates) {
     const { error } = await prod.from('user_inventory_items')
-      .update({ preparation: u.preparation, cut: u.cut, location_id: u.location_id, updated_at: new Date().toISOString() }).eq('id', u.id);
+      .update({ preparation: u.preparation, cut: u.cut, location_id: u.location_id, cost_per_lb: u.cost_per_lb, updated_at: new Date().toISOString() }).eq('id', u.id);
     if (error) fail(`update ${u.label}: ${error.message}`);
   }
   for (let i = 0; i < inserts.length; i += 500) {
@@ -439,7 +448,7 @@ async function syncObsidianToProd() {
 
 // ─── step 2: prod -> local ───────────────────────────────────────────────────
 
-const ITEM_COLS = 'herb_id, preparation, cut, quantity, unit, location_id, notes, obsidian_key, created_at, updated_at';
+const ITEM_COLS = 'herb_id, preparation, cut, quantity, unit, location_id, cost_per_lb, notes, obsidian_key, created_at, updated_at';
 
 async function copyProdToLocal() {
   const prodUser = await userIdFor(prod, 'prod');

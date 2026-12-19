@@ -113,6 +113,8 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
   const [pairs, setPairs] = useState<PairRow[]>([]);
   const [recipes, setRecipes] = useState<RecipeRow[]>([]);
   const [stock, setStock] = useState<Set<number>>(new Set());
+  // herb id -> cost per lb from dried inventory items (Obsidian "Cost per lb")
+  const [costs, setCosts] = useState<Map<number, number>>(new Map());
   const [savedBlends, setSavedBlends] = useState<SavedBlend[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -230,15 +232,25 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
 
   // Stock (dried herbs only) and saved blends follow the login.
   useEffect(() => {
-    if (!isLoggedIn) { setStock(new Set()); setSavedBlends([]); setStockOnly(false); return; }
+    if (!isLoggedIn) { setStock(new Set()); setCosts(new Map()); setSavedBlends([]); setStockOnly(false); return; }
     (async () => {
-      const { data } = await supabase.from('user_inventory_items').select(ITEM_COLUMNS).eq('preparation', 'dried');
+      const { data } = await supabase.from('user_inventory_items').select(`${ITEM_COLUMNS}, cost_per_lb`).eq('preparation', 'dried');
       const ids = new Set<number>();
-      for (const r of (data ?? []) as unknown as ItemRow[]) {
+      // average the containers that have a cost, preferring in-stock ones over used-up ones
+      const priced = new Map<number, { inStock: number[]; any: number[] }>();
+      for (const r of (data ?? []) as unknown as (ItemRow & { cost_per_lb: string | number | null })[]) {
         const item = normalizeItem(r);
-        if (isItemInStock(item)) ids.add(item.herb_id);
+        const inStock = isItemInStock(item);
+        if (inStock) ids.add(item.herb_id);
+        if (r.cost_per_lb == null) continue;
+        const p = priced.get(item.herb_id) ?? { inStock: [], any: [] };
+        p.any.push(Number(r.cost_per_lb));
+        if (inStock) p.inStock.push(Number(r.cost_per_lb));
+        priced.set(item.herb_id, p);
       }
+      const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
       setStock(ids);
+      setCosts(new Map([...priced].map(([id, p]) => [id, avg(p.inStock.length ? p.inStock : p.any)])));
       await refreshSaved();
     })().catch(() => {});
   }, [isLoggedIn]);
@@ -434,6 +446,10 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
 
   const parts = items.length ? toParts(items) : [];
   const gramsPerCupTotal = items.reduce((s, i) => s + i.gramsPerCup, 0);
+  const batch = batchGrams(items, cupsPerDay, batchDays);
+  const GRAMS_PER_LB = 453.592;
+  const batchUnpriced = batch.filter((b) => !costs.has(b.herb.id)).map((b) => b.herb.name);
+  const batchCost = batch.reduce((s, b) => s + (b.grams / GRAMS_PER_LB) * (costs.get(b.herb.id) ?? 0), 0);
   const palatability = blendPalatability(items);
   const wantPal = targetPalatability(taste);
   const tilt = describeTilt(blendEnergetics(items));
@@ -1449,10 +1465,20 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                       <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-3 border border-gray-100 dark:border-gray-700">
                         <p className={`${LABEL} mb-1`}>Batch ({batchDays} days)</p>
                         <ul className="text-sm text-gray-700 dark:text-gray-300 space-y-0.5">
-                          {batchGrams(items, cupsPerDay, batchDays).map((b) => (
+                          {batch.map((b) => (
                             <li key={b.herb.id} className="flex justify-between"><span>{b.herb.name}</span><span className="tabular-nums">{fmt(b.grams)} g</span></li>
                           ))}
                         </ul>
+                        {isLoggedIn && batch.length > 0 && (batchUnpriced.length === 0 ? (
+                          <p className="flex justify-between text-sm font-medium text-gray-800 dark:text-gray-200 border-t border-gray-200 dark:border-gray-700 mt-1.5 pt-1.5">
+                            <span>Cost</span>
+                            <span className="tabular-nums">${batchCost.toFixed(2)}{cupsPerDay * batchDays > 0 && <span className="text-xs font-normal text-gray-400"> (${(batchCost / (cupsPerDay * batchDays)).toFixed(2)}/cup)</span>}</span>
+                          </p>
+                        ) : (
+                          <p className="text-xs text-gray-500 dark:text-gray-400 border-t border-gray-200 dark:border-gray-700 mt-1.5 pt-1.5">
+                            No cost yet: {batchUnpriced.join(', ')}. Add &quot;Cost per lb&quot; to the Obsidian note and run sync-inventory.
+                          </p>
+                        ))}
                         <p className="text-xs text-gray-400 mt-1">Grind roots, barks and seeds to about the size of the leaves so the blend stays mixed.</p>
                       </div>
                     </div>
