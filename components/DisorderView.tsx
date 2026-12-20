@@ -31,6 +31,7 @@ const SOLUBILITY_COLORS: Record<string, { bubble: string; name: string; dose: st
 };
 const DEFAULT_SUPP_COLORS = { bubble: 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 hover:border-indigo-300', name: 'text-indigo-900', dose: 'text-indigo-600', note: 'text-indigo-500', category: 'text-indigo-400' };
 import { supabase } from '@/lib/supabase';
+import { nameWithPart } from '@/lib/plant-part';
 import { TextPageLinks } from './TextPageLinks';
 import { EnergeticEmojis, PPBadge } from './EnergeticEmojis';
 import type {
@@ -573,7 +574,7 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
                       className={`inline-flex flex-col items-start border rounded-lg px-3 py-1.5 transition-all hover:shadow-md ${getTemperatureCard(h.herbs)}`}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-gray-900 text-sm">{h.herbs.common_name}{h.herbs.plant_part ? ` (${h.herbs.plant_part})` : ''}</span>
+                        <span className="font-medium text-gray-900 text-sm">{nameWithPart(h.herbs.common_name, h.herbs.plant_part)}</span>
                         <EnergeticEmojis temperature={h.herbs.temperature} moisture={h.herbs.moisture} tone={h.herbs.tone} temperatureInferred={h.herbs.temperature_inferred} moistureInferred={h.herbs.moisture_inferred} toneInferred={h.herbs.tone_inferred} className="text-sm leading-none shrink-0" inStock={userInventory?.get(h.herbs.id)?.in_stock} inventoryNotes={userInventory?.get(h.herbs.id)?.notes} />
                       </div>
                       <span className="text-xs italic text-gray-600">{h.herbs.latin_name}</span>
@@ -644,7 +645,7 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
                       className={`w-full text-left border rounded-lg py-1.5 px-3 hover:shadow-md hover:scale-[1.01] transition-all ${getTemperatureCard(item.herbs)}`}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <div className="font-semibold text-gray-900">{item.herbs.common_name}{item.herbs.plant_part ? ` (${item.herbs.plant_part})` : ''}</div>
+                        <div className="font-semibold text-gray-900">{nameWithPart(item.herbs.common_name, item.herbs.plant_part)}</div>
                         <div className="flex items-center gap-1 shrink-0">
                           {item.source_id === 1 && (
                             <PPBadge />
@@ -698,7 +699,7 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
                           >
                             <div className="flex items-baseline gap-2 mb-1">
                               <span className="font-medium text-gray-900">
-                                {prescHerb.herbs.common_name}{prescHerb.herbs.plant_part ? ` (${prescHerb.herbs.plant_part})` : ''}
+                                {nameWithPart(prescHerb.herbs.common_name, prescHerb.herbs.plant_part)}
                               </span>
                               <span className="text-xs text-gray-500">
                                 {prescHerb.parts}

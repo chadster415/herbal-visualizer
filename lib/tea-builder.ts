@@ -229,7 +229,8 @@ export function describeTilt(e: EnergeticTarget): string[] {
 
 // Herbs whose plant_part is NULL in the DB but are used as a dense part in tea.
 const DENSE_IDS = new Set([167, 1083, 225, 22, 40, 9, 11, 2754, 15, 14, 93, 94, 10, 2646, 2407, 982, 1252, 2479, 852,
-  2632, 2633, 2634, 226, 1009, 65, 54, 104, 123, 291, 74, 37, 203, 20, 33, 145, 2227, 179, 2236, 851, 2238, 2285]);
+  2632, 2633, 2634, 226, 1009, 65, 54, 104, 123, 291, 74, 37, 203, 20, 33, 145, 2227, 179, 2236, 851, 2238, 2285,
+  1594, 1571, 1521]); // TCM tangerine peels (decocted; other peels stay infused)
 const SEED_IDS = new Set([111, 108, 98, 100, 66, 2498, 2747, 1595, 17, 1212, 1160, 73, 1651, 849, 127, 76, 91, 125, 103]);
 // Mucilage is best extracted cool or with a long steep (course, Lesson 2).
 const MUCILAGE_IDS = new Set([45, 92, 83, 198, 90, 85, 1650, 60, 200, 49, 2240]);
@@ -241,7 +242,7 @@ export function herbDensity(h: Pick<TeaHerb, 'id' | 'part'>): HerbDensity {
   if (DENSE_IDS.has(h.id)) return 'dense';
   if (SEED_IDS.has(h.id)) return 'seed';
   const p = (h.part ?? '').toLowerCase();
-  if (/root|rhizome|bark|tuber|stem|wood|sclerotium|mushroom|fruiting/.test(p)) return 'dense';
+  if (/root|rhizome|bark|tuber|stem|twig|wood|sclerotium|mushroom|fruiting/.test(p)) return 'dense';
   if (/seed|berry|fruit|hip|pod|calyx/.test(p)) return p.includes('calyx') ? 'light' : 'seed';
   return 'light';
 }
@@ -645,8 +646,8 @@ export function preparationFor(items: BlendItem[]): { method: string; steps: str
 
   if (dense.length && light.length) {
     method = 'Infusion-decoction combination';
-    steps.push(`Simmer the ${names(dense)} covered on low heat for 15-20 minutes.`);
-    steps.push(`Turn off the heat, add the ${names(light)}, cover and steep ${chamomile ? '5' : '10-15'} minutes.`);
+    steps.push(`Simmer the decoction blend (${names(dense)}) covered on low heat for 15-20 minutes.`);
+    steps.push(`Turn off the heat, add the infusion blend (${names(light)}), cover and steep ${chamomile ? '5' : '10-15'} minutes.`);
   } else if (dense.length) {
     method = 'Decoction';
     steps.push('Simmer covered on low heat for 20 minutes or more, then strain. Hard parts can be decocted a second time.');
