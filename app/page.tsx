@@ -155,6 +155,9 @@ export default function Home() {
   const [herbsLoaded, setHerbsLoaded] = useState(false);
   // Tea Builder mounts on first visit and then stays mounted (hidden) so Back keeps its state
   const [teaVisited, setTeaVisited] = useState(false);
+  const [teaCloneRequest, setTeaCloneRequest] = useState<{ recipeId: number; n: number } | null>(null);
+  // Bookmarked recipe ids (per user), shared by the recipe page and the Tea Builder
+  const [recipeBookmarks, setRecipeBookmarks] = useState<Set<number>>(new Set());
   useEffect(() => { if (viewMode === 'tea') setTeaVisited(true); }, [viewMode]);
   const [deepLinkInitialized, setDeepLinkInitialized] = useState(false);
 
@@ -162,6 +165,29 @@ export default function Home() {
     if (!isLoggedIn) { setUserInventory(new Map()); return; }
     loadInventoryMap().then(setUserInventory).catch(() => {});
   }, [isLoggedIn]);
+
+  useEffect(() => {
+    if (!isLoggedIn) { setRecipeBookmarks(new Set()); return; }
+    supabase.from('user_recipe_bookmarks').select('recipe_id')
+      .then(({ data }) => setRecipeBookmarks(new Set((data ?? []).map((r: { recipe_id: number }) => r.recipe_id))));
+  }, [isLoggedIn]);
+
+  // Optimistic toggle; reverts if the write fails
+  const toggleRecipeBookmark = async (recipeId: number) => {
+    const was = recipeBookmarks.has(recipeId);
+    const flip = (on: boolean) => setRecipeBookmarks((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(recipeId); else next.delete(recipeId);
+      return next;
+    });
+    flip(!was);
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { flip(was); return; }
+    const { error } = was
+      ? await supabase.from('user_recipe_bookmarks').delete().eq('user_id', user.id).eq('recipe_id', recipeId)
+      : await supabase.from('user_recipe_bookmarks').insert({ user_id: user.id, recipe_id: recipeId });
+    if (error) flip(was);
+  };
 
   // On mount: restore view from URL search params
   useEffect(() => {
@@ -296,6 +322,12 @@ export default function Home() {
 
   const handleRecipeClick = (recipeId: number, bodySystemId: number) => {
     pushAndNavigate({ viewMode: 'system', selectedHerbId: null, selectedActionId: null, selectedSystemId: bodySystemId, selectedDisorderId: null, selectedRecipeId: recipeId });
+  };
+
+  // Recipe page "Open in Tea Builder": the Builder clones the recipe into its blend editor; Back returns to the recipe
+  const handleOpenRecipeInTeaBuilder = (recipeId: number) => {
+    setTeaCloneRequest((prev) => ({ recipeId, n: (prev?.n ?? 0) + 1 }));
+    pushAndNavigate({ viewMode: 'tea', selectedHerbId: null, selectedActionId: null, selectedSystemId: null, selectedDisorderId: null });
   };
 
   const handleHerbClick = (herbId: number) => {
@@ -802,7 +834,7 @@ export default function Home() {
       <main>
         {teaVisited && feat('teaBuilder') && (
           <div className={viewMode !== 'tea' ? 'hidden' : ''}>
-            <TeaBuilderView isLoggedIn={isLoggedIn} onHerbClick={handleHerbClick} onRecipeClick={handleRecipeClick} />
+            <TeaBuilderView isLoggedIn={isLoggedIn} onHerbClick={handleHerbClick} onRecipeClick={handleRecipeClick} cloneRequest={teaCloneRequest} bookmarkedRecipeIds={recipeBookmarks} onToggleRecipeBookmark={toggleRecipeBookmark} />
           </div>
         )}
         {isInventoryMode && (
@@ -855,6 +887,9 @@ export default function Home() {
             onActionNameClick={handleActionNameClick}
             userInventory={userInventory}
             isLoggedIn={isLoggedIn}
+            onOpenRecipeInTeaBuilder={feat('teaBuilder') ? handleOpenRecipeInTeaBuilder : undefined}
+            bookmarkedRecipeIds={isLoggedIn ? recipeBookmarks : undefined}
+            onToggleRecipeBookmark={isLoggedIn ? toggleRecipeBookmark : undefined}
           />
         )}
         {viewMode === 'soul_condition' && (

@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { RecipeImageUpload } from './RecipeImageUpload';
+import { TeacupIcon } from './TeacupIcon';
+import { RecipeBookmarkButton } from './RecipeBookmarkButton';
 import type { RecipeWithDetails } from '@/types/database';
 
 interface Props {
@@ -13,9 +15,12 @@ interface Props {
   onSystemClick?: (systemId: number) => void;
   onActionNameClick?: (name: string) => void;
   isLoggedIn?: boolean;
+  onOpenInTeaBuilder?: (recipeId: number) => void;
+  bookmarkedRecipeIds?: Set<number>;
+  onToggleBookmark?: (recipeId: number) => void;
 }
 
-export function RecipeView({ bodySystemId, selectedRecipeId, onRecipeChange, onHerbClick, onSystemClick, onActionNameClick, isLoggedIn }: Props) {
+export function RecipeView({ bodySystemId, selectedRecipeId, onRecipeChange, onHerbClick, onSystemClick, onActionNameClick, isLoggedIn, onOpenInTeaBuilder, bookmarkedRecipeIds, onToggleBookmark }: Props) {
   const [recipes, setRecipes] = useState<RecipeWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [mobileListOpen, setMobileListOpen] = useState(false);
@@ -125,7 +130,7 @@ export function RecipeView({ bodySystemId, selectedRecipeId, onRecipeChange, onH
       {/* Recipe detail */}
       <div ref={detailRef} className="lg:col-span-2">
         {selectedRecipe ? (
-          <RecipeDetail recipe={selectedRecipe} onHerbClick={onHerbClick} onSystemClick={onSystemClick} onActionNameClick={onActionNameClick} isLoggedIn={isLoggedIn} />
+          <RecipeDetail recipe={selectedRecipe} onHerbClick={onHerbClick} onSystemClick={onSystemClick} onActionNameClick={onActionNameClick} isLoggedIn={isLoggedIn} onOpenInTeaBuilder={onOpenInTeaBuilder} bookmarked={bookmarkedRecipeIds?.has(selectedRecipe.id) ?? false} onToggleBookmark={onToggleBookmark} />
         ) : (
           <p className="text-gray-400 italic text-sm">Select a recipe to view details.</p>
         )}
@@ -140,20 +145,43 @@ function RecipeDetail({
   onSystemClick,
   onActionNameClick,
   isLoggedIn,
+  onOpenInTeaBuilder,
+  bookmarked,
+  onToggleBookmark,
 }: {
   recipe: RecipeWithDetails;
   onHerbClick?: (herbId: number) => void;
   onSystemClick?: (systemId: number) => void;
   onActionNameClick?: (name: string) => void;
   isLoggedIn?: boolean;
+  onOpenInTeaBuilder?: (recipeId: number) => void;
+  bookmarked: boolean;
+  onToggleBookmark?: (recipeId: number) => void;
 }) {
   const bodySystems = recipe.recipe_body_systems ?? [];
 
   return (
     <div>
-      <RecipeImageUpload recipeId={recipe.id} isLoggedIn={isLoggedIn} />
+      {/* Image (or paste slot) on the left, bookmark top right under the tabs */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0"><RecipeImageUpload recipeId={recipe.id} isLoggedIn={isLoggedIn} /></div>
+        {onToggleBookmark && <RecipeBookmarkButton showLabel className="shrink-0" bookmarked={bookmarked} onToggle={() => onToggleBookmark(recipe.id)} />}
+      </div>
 
-      <h3 className="text-2xl font-bold text-green-800 tracking-wide uppercase mb-3">{recipe.name}</h3>
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+        <h3 className="text-2xl font-bold text-green-800 tracking-wide uppercase">{recipe.name}</h3>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {onOpenInTeaBuilder && recipe.recipe_herbs.length > 0 && (
+          <button
+            onClick={() => onOpenInTeaBuilder(recipe.id)}
+            title="Copy this recipe into the Tea Builder to see its taste, energetics, dose and cost, and to adjust it"
+            className="inline-flex items-center gap-1.5 shrink-0 mt-1 text-sm px-3 py-1.5 rounded-lg border border-green-300 text-green-800 hover:bg-green-50"
+          >
+            <TeacupIcon className="w-4 h-4" /> Open in Tea Builder
+          </button>
+        )}
+        </div>
+      </div>
 
       {recipe.description && (
         <div className="mb-6">

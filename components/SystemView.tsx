@@ -62,9 +62,12 @@ interface SystemViewProps {
   onActionNameClick?: (name: string) => void;
   userInventory?: Map<number, InventoryEntry>;
   isLoggedIn?: boolean;
+  onOpenRecipeInTeaBuilder?: (recipeId: number) => void;
+  bookmarkedRecipeIds?: Set<number>;
+  onToggleRecipeBookmark?: (recipeId: number) => void;
 }
 
-export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTransferToDosing, selectedSystemId, onSystemChange, selectedDisorderId, onDisorderChange, selectedRecipeId, onRecipeChange, onClassNotesClick, onAilmentKeywordClick, onSystemClick, onActionNameClick, userInventory, isLoggedIn }: SystemViewProps) {
+export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTransferToDosing, selectedSystemId, onSystemChange, selectedDisorderId, onDisorderChange, selectedRecipeId, onRecipeChange, onClassNotesClick, onAilmentKeywordClick, onSystemClick, onActionNameClick, userInventory, isLoggedIn, onOpenRecipeInTeaBuilder, bookmarkedRecipeIds, onToggleRecipeBookmark }: SystemViewProps) {
   const [systems, setSystems] = useState<SystemData[]>([]);
   const [inferredAilments, setInferredAilments] = useState<InferredAilment[]>([]);
   const [selectedSystem, setSelectedSystem] = useState<SystemData | null>(null);
@@ -371,6 +374,9 @@ export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTr
                   onSystemClick={onSystemClick}
                   onActionNameClick={onActionNameClick}
                   isLoggedIn={isLoggedIn}
+                  onOpenInTeaBuilder={onOpenRecipeInTeaBuilder}
+                  bookmarkedRecipeIds={bookmarkedRecipeIds}
+                  onToggleBookmark={onToggleRecipeBookmark}
                 />
               </div>
             ) : (

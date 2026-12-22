@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { nameWithPart } from '@/lib/plant-part';
+import { RecipeBookmarkButton } from './RecipeBookmarkButton';
 import { fetchAllRows, isItemInStock, normalizeItem, ITEM_COLUMNS, type ItemRow } from '@/lib/inventory';
 import { fmt } from '@/lib/tea-dosing';
 import {
@@ -21,13 +22,17 @@ import {
   type AdditiveKind, type DisorderLinks, type Goal, type Taste, type Season, type Suitability, type TeaHerb,
 } from '@/lib/tea-builder';
 import {
-  ArrowPathIcon, BookmarkIcon, LinkIcon, CheckCircleIcon, DocumentDuplicateIcon, ChevronRightIcon, ExclamationTriangleIcon, PlusIcon, TrashIcon, XMarkIcon,
+  ArrowPathIcon, ArrowTopRightOnSquareIcon, BookmarkIcon, LinkIcon, CheckCircleIcon, DocumentDuplicateIcon, ChevronRightIcon, ExclamationTriangleIcon, PlusIcon, TrashIcon, XMarkIcon,
 } from '@heroicons/react/24/outline';
 
 interface Props {
   isLoggedIn: boolean;
   onHerbClick: (herbId: number) => void;
   onRecipeClick: (recipeId: number, bodySystemId: number) => void;
+  // Set from a recipe page's "Open in Tea Builder" button; n changes on every click so the same recipe can be re-sent
+  cloneRequest?: { recipeId: number; n: number } | null;
+  bookmarkedRecipeIds?: Set<number>;
+  onToggleRecipeBookmark?: (recipeId: number) => void;
 }
 
 interface SystemRow { id: number; name: string }
@@ -105,7 +110,7 @@ const ROLE_HELP: Record<BlendRole, string> = {
 const CARD ='bg-white/90 dark:bg-gray-800/90 rounded-xl border border-green-200 dark:border-gray-700 shadow-sm';
 const LABEL = 'text-[10px] font-bold tracking-widest text-gray-500 dark:text-gray-400 uppercase';
 
-export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props) {
+export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick, cloneRequest, bookmarkedRecipeIds, onToggleRecipeBookmark }: Props) {
   // ─── Reference data ────────────────────────────────────────────────────────
   const [herbs, setHerbs] = useState<TeaHerb[]>([]);
   const [systems, setSystems] = useState<SystemRow[]>([]);
@@ -117,6 +122,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
   // herb id -> cost per lb from dried inventory items (Obsidian "Cost per lb")
   const [costs, setCosts] = useState<Map<number, number>>(new Map());
   const [savedBlends, setSavedBlends] = useState<SavedBlend[]>([]);
+  const [savedTab, setSavedTab] = useState<'blends' | 'recipes'>('blends');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -734,6 +740,25 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
     setTimeout(() => blendRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
   };
 
+  // Bookmarked recipes for the Saved panel, in recipe order
+  const bookmarkedRecipes = useMemo(
+    () => (bookmarkedRecipeIds?.size ? recipes.filter((r) => bookmarkedRecipeIds.has(r.id)) : []),
+    [recipes, bookmarkedRecipeIds],
+  );
+  // With no saved blends, open the panel on the Recipes tab
+  const activeSavedTab = savedTab === 'blends' && savedBlends.length === 0 ? 'recipes' : savedTab === 'recipes' && bookmarkedRecipes.length === 0 ? 'blends' : savedTab;
+
+  // A recipe page asked to open its recipe here: clone it once the recipes have loaded
+  const handledCloneRequest = useRef<number | null>(null);
+  useEffect(() => {
+    if (!cloneRequest || loading || handledCloneRequest.current === cloneRequest.n) return;
+    const r = recipes.find((x) => x.id === cloneRequest.recipeId);
+    if (!r) return;
+    handledCloneRequest.current = cloneRequest.n;
+    cloneRecipe(r);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloneRequest, loading, recipes]);
+
   const deleteBlend = async (id: number) => {
     if (!window.confirm('Delete this saved blend?')) return;
     await supabase.from('user_tea_blends').delete().eq('id', id);
@@ -912,23 +937,62 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
             </p>
           </section>
 
-          {isLoggedIn && savedBlends.length > 0 && (
+          {isLoggedIn && (savedBlends.length > 0 || bookmarkedRecipes.length > 0) && (
             <details className={`${CARD} p-4 group`}>
               <summary className={`${LABEL} cursor-pointer list-none flex items-center justify-between select-none`}>
-                <span>Saved blends ({savedBlends.length})</span>
+                <span>Saved ({savedBlends.length + bookmarkedRecipes.length})</span>
                 <ChevronRightIcon className="w-4 h-4 transition-transform group-open:rotate-90" />
               </summary>
-              <ul className="space-y-1 mt-2">
-                {savedBlends.map((b) => (
-                  <li key={b.id} className="flex items-center gap-2">
-                    <button onClick={() => loadBlend(b)} className={`flex-1 text-left text-sm px-2 py-1 rounded hover:bg-green-50 dark:hover:bg-gray-700 ${loadedBlendId === b.id ? 'font-semibold text-green-900 dark:text-green-200' : 'text-gray-700 dark:text-gray-300'}`}>
-                      {b.name}
-                      <span className="block text-xs text-gray-400">{b.herbs.map((h) => h.name).join(', ')}</span>
-                    </button>
-                    <button onClick={() => deleteBlend(b.id)} className="p-1 text-gray-400 hover:text-red-600" aria-label="Delete blend"><TrashIcon className="w-4 h-4" /></button>
-                  </li>
+              <div className="flex gap-1 mt-2 mb-2 border-b border-gray-200 dark:border-gray-700">
+                {([['blends', `Blends (${savedBlends.length})`], ['recipes', `Recipes (${bookmarkedRecipes.length})`]] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => setSavedTab(key)}
+                    className={`px-3 py-1 text-sm -mb-px border-b-2 ${activeSavedTab === key ? 'border-green-600 text-green-900 dark:text-green-200 font-semibold' : 'border-transparent text-gray-500 hover:text-green-800 dark:hover:text-green-300'}`}
+                  >
+                    {label}
+                  </button>
                 ))}
-              </ul>
+              </div>
+              {activeSavedTab === 'blends' ? (
+                savedBlends.length ? (
+                  <ul className="space-y-1">
+                    {savedBlends.map((b) => (
+                      <li key={b.id} className="flex items-center gap-2">
+                        <button onClick={() => loadBlend(b)} className={`flex-1 text-left text-sm px-2 py-1 rounded hover:bg-green-50 dark:hover:bg-gray-700 ${loadedBlendId === b.id ? 'font-semibold text-green-900 dark:text-green-200' : 'text-gray-700 dark:text-gray-300'}`}>
+                          {b.name}
+                          <span className="block text-xs text-gray-400">{b.herbs.map((h) => h.name).join(', ')}</span>
+                        </button>
+                        <button onClick={() => deleteBlend(b.id)} className="p-1 text-gray-400 hover:text-red-600" aria-label="Delete blend"><TrashIcon className="w-4 h-4" /></button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="text-xs text-gray-500 dark:text-gray-400">No saved blends yet.</p>
+              ) : bookmarkedRecipes.length ? (
+                <ul className="space-y-1">
+                  {bookmarkedRecipes.map((r) => {
+                    const sysId = r.recipe_body_systems[0]?.body_system_id;
+                    return (
+                      <li key={r.id} className="flex items-center gap-1">
+                        <button
+                          onClick={() => cloneRecipe(r)}
+                          title="Clone this recipe into the blend editor"
+                          className={`flex-1 text-left text-sm px-2 py-1 rounded hover:bg-green-50 dark:hover:bg-gray-700 ${clonedFrom?.id === r.id ? 'font-semibold text-green-900 dark:text-green-200' : 'text-gray-700 dark:text-gray-300'}`}
+                        >
+                          {r.name}
+                          <span className="block text-xs text-gray-400">
+                            {r.recipe_herbs.slice().sort((a, b) => a.sort_order - b.sort_order).map((h) => h.herbs?.common_name ?? h.herb_name_override).filter(Boolean).join(', ')}
+                          </span>
+                        </button>
+                        {sysId != null && (
+                          <button onClick={() => onRecipeClick(r.id, sysId)} className="p-1 text-gray-400 hover:text-green-700" title="View the full recipe page" aria-label="View recipe page"><ArrowTopRightOnSquareIcon className="w-4 h-4" /></button>
+                        )}
+                        <button onClick={() => onToggleRecipeBookmark?.(r.id)} className="p-1 text-gray-400 hover:text-red-600" title="Remove bookmark" aria-label="Remove bookmark"><TrashIcon className="w-4 h-4" /></button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : <p className="text-xs text-gray-500 dark:text-gray-400">No bookmarked recipes yet.</p>}
             </details>
           )}
         </div>
@@ -997,7 +1061,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                 {(showAllRecipes ? filteredRecipes : filteredRecipes.slice(0, 6)).map(({ recipe, why, have, total, match, missing }) => (
                   <div
                     key={recipe.id}
-                    className={`flex flex-col ${match > 0 || !ready
+                    className={`relative flex flex-col ${match > 0 || !ready
                       ? `${CARD} hover:border-green-400 transition-colors`
                       : 'rounded-xl border-2 border-dashed border-amber-300 dark:border-amber-700 bg-amber-50/60 dark:bg-gray-800/60 hover:border-amber-500 transition-colors'} ${clonedFrom?.id === recipe.id ? 'ring-2 ring-green-400' : ''}`}
                   >
@@ -1010,7 +1074,7 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                       <span className="font-semibold text-gray-800 dark:text-gray-100">{recipe.name}</span>
                       {isLoggedIn && total > 0 && <StockBadge have={have} total={total} missing={missing} />}
                     </div>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    <p className={`text-xs text-gray-500 dark:text-gray-400 mt-1 ${isLoggedIn && onToggleRecipeBookmark ? 'pr-8' : ''}`}>
                       {recipeHerbSummary(recipe)}
                     </p>
                     {match > 0 || !ready ? (
@@ -1028,7 +1092,15 @@ export function TeaBuilderView({ isLoggedIn, onHerbClick, onRecipeClick }: Props
                       </p>
                     )}
                   </button>
-                  <div className="px-3 pb-2 flex justify-end">
+                  {/* Bookmark sits under the stock badge, outside the card's open-recipe button */}
+                  {isLoggedIn && onToggleRecipeBookmark && (
+                    <RecipeBookmarkButton
+                      className="absolute right-2 top-10"
+                      bookmarked={bookmarkedRecipeIds?.has(recipe.id) ?? false}
+                      onToggle={() => onToggleRecipeBookmark(recipe.id)}
+                    />
+                  )}
+                  <div className="px-3 pb-2 flex justify-end gap-2">
                     <button
                       onClick={() => cloneRecipe(recipe)}
                       title="Copy this recipe into the blend editor below to change it and save it as your own blend"

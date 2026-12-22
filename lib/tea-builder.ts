@@ -754,15 +754,16 @@ export function guessRole(herb: TeaHerb, cand?: Candidate): BlendRole {
  */
 export function recipeGrams(rows: { herb: TeaHerb; quantity: string | null }[], gramsPerCupTotal = 5): number[] {
   const parsed = rows.map((r) => parseRecipeQuantity(r.quantity));
-  // Grams for each row (parts are treated as teaspoons, which keeps their proportions)
-  const grams = parsed.map((p, i) => (p ? (p.kind === 'mass' ? p.amount : p.amount * G_PER_TSP[herbDensity(rows[i].herb)]) : null));
+  // Grams for each row. Parts are by weight (the herbalist convention), so 1 part root and 1 part leaf
+  // weigh the same; spoon and cup measures are converted using the herb's density.
+  const grams = parsed.map((p, i) => (p ? (p.kind === 'volume' ? p.amount * G_PER_TSP[herbDensity(rows[i].herb)] : p.amount) : null));
   const hasParts = parsed.some((p) => p?.kind === 'part');
   const hasAbsolute = parsed.some((p) => p && p.kind !== 'part');
-  // Parts can't be compared with spoon, cup or count measures: treat a mixed recipe as equal parts
-  const usable = hasParts && hasAbsolute ? rows.map((r) => G_PER_TSP[herbDensity(r.herb)]) : grams;
+  // Parts can't be compared with spoon, cup or count measures: treat a mixed recipe as equal parts by weight
+  const usable = hasParts && hasAbsolute ? rows.map(() => 1) : grams;
   const known = (hasParts && hasAbsolute ? [] : grams).filter((x): x is number => x != null).sort((a, b) => a - b);
   const fallback = known.length ? known[Math.floor(known.length / 2)] : null;
-  const raw = rows.map((r, i) => usable[i] ?? fallback ?? G_PER_TSP[herbDensity(r.herb)]);
+  const raw = rows.map((_, i) => usable[i] ?? fallback ?? 1);
   const sum = raw.reduce((s, x) => s + x, 0) || 1;
   return raw.map((x) => Math.max(0.05, Math.round((x / sum) * gramsPerCupTotal * 20) / 20));
 }
