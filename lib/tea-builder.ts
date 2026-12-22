@@ -690,17 +690,40 @@ export function batchGrams(items: BlendItem[], cupsPerDay: number, days: number)
 
 // ─── Cloning a recipe into the editor ────────────────────────────────────────
 
-const QTY_UNITS: [RegExp, 'part' | 'volume', number][] = [
+type QtyKind = 'part' | 'volume' | 'mass';
+
+// Volume units are in teaspoons; mass and count units are approximate grams of dried herb
+// (fresh ginger slices and pieces as their dried equivalent).
+const QTY_UNITS: [RegExp, QtyKind, number][] = [
   [/^parts?\b/, 'part', 1],
   [/^(cups?)\b/, 'volume', 48],
   [/^(tbsps?|tablespoons?)\b/, 'volume', 3],
   [/^(tsps?|teaspoons?)\b/, 'volume', 1],
+  [/^(ounces?|oz)\b/, 'mass', 28.35],
+  [/^(grams?|g)\b/, 'mass', 1],
+  [/^peppercorns?\b/, 'mass', 0.05],
+  [/^pods?\b/, 'mass', 0.15], // cardamom
+  [/^sticks?\b/, 'mass', 3], // cinnamon, about 3 inches
+  [/^slices?\b/, 'mass', 1], // fresh ginger, about 4 g fresh
+  [/^inch\b/, 'mass', 2.5], // fresh ginger, about 10 g fresh
+  [/^threads?\b/, 'mass', 0.002], // saffron
 ];
 
-/** A recipe quantity ("1.5 parts", "1/2 cup", "1 1/2 tbsp") as an amount and unit kind; null when it has no usable amount. */
-export function parseRecipeQuantity(q: string | null): { amount: number; kind: 'part' | 'volume' } | null {
+// Amounts given as words, in teaspoons
+const QTY_WORDS: [RegExp, number][] = [
+  [/^tiny pinch\b/, 1 / 32],
+  [/^pinch\b/, 1 / 16],
+  [/^a few\b/, 1 / 8], // "a few" cloves, crushed
+];
+
+/** A recipe quantity ("1.5 parts", "1/2 cup", "1 1/2 tbsp", "6 peppercorns", "2 sticks") as an amount and unit kind; null when it has no usable amount. */
+export function parseRecipeQuantity(q: string | null): { amount: number; kind: QtyKind } | null {
   if (!q) return null;
-  const m = q.trim().toLowerCase().match(/^(\d+(?:\.\d+)?)(?:\s+(\d+)\/(\d+)|\/(\d+))?(?:\s*-\s*\d+(?:\.\d+)?(?:\/\d+)?)?\s+(.*)$/);
+  const text = q.trim().toLowerCase();
+  if (/\bper (pound|lb)\b/.test(text)) return null;
+  const word = QTY_WORDS.find(([re]) => re.test(text));
+  if (word) return { amount: word[1], kind: 'volume' };
+  const m = text.match(/^(\d+(?:\.\d+)?)(?:\s+(\d+)\/(\d+)|\/(\d+))?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?(?:\/\d+)?)?[\s-]+(.*)$/);
   if (!m) return null;
   let amount = Number(m[1]);
   if (m[2] && m[3]) amount += Number(m[2]) / Number(m[3]);
@@ -725,17 +748,21 @@ export function guessRole(herb: TeaHerb, cand?: Candidate): BlendRole {
 
 /**
  * Grams per cup for each recipe herb, keeping the recipe's proportions. Parts and volumes are by volume,
- * so light herbs (flowers, leaves) weigh less per part than dense roots and seeds. The blend is scaled to
- * 5 g per cup (inside the course's 2-8 g window). Unreadable amounts get the median share.
+ * so light herbs (flowers, leaves) weigh less per part than dense roots and seeds; counts ("6 peppercorns",
+ * "2 sticks") and weights are converted to grams. The blend is scaled to 5 g per cup (inside the course's
+ * 2-8 g window). Unreadable amounts get the median share.
  */
 export function recipeGrams(rows: { herb: TeaHerb; quantity: string | null }[], gramsPerCupTotal = 5): number[] {
   const parsed = rows.map((r) => parseRecipeQuantity(r.quantity));
-  const kinds = new Set(parsed.filter(Boolean).map((p) => p!.kind));
-  // Parts and spoon/cup measures can't be compared with each other: treat a mixed recipe as equal parts
-  const usable = kinds.size === 1 ? parsed.map((p) => p?.amount ?? null) : parsed.map(() => null);
-  const known = usable.filter((x): x is number => x != null).sort((a, b) => a - b);
-  const fallback = known.length ? known[Math.floor(known.length / 2)] : 1;
-  const raw = rows.map((r, i) => (usable[i] ?? fallback) / gramsToTsp(1, herbDensity(r.herb)));
+  // Grams for each row (parts are treated as teaspoons, which keeps their proportions)
+  const grams = parsed.map((p, i) => (p ? (p.kind === 'mass' ? p.amount : p.amount * G_PER_TSP[herbDensity(rows[i].herb)]) : null));
+  const hasParts = parsed.some((p) => p?.kind === 'part');
+  const hasAbsolute = parsed.some((p) => p && p.kind !== 'part');
+  // Parts can't be compared with spoon, cup or count measures: treat a mixed recipe as equal parts
+  const usable = hasParts && hasAbsolute ? rows.map((r) => G_PER_TSP[herbDensity(r.herb)]) : grams;
+  const known = (hasParts && hasAbsolute ? [] : grams).filter((x): x is number => x != null).sort((a, b) => a - b);
+  const fallback = known.length ? known[Math.floor(known.length / 2)] : null;
+  const raw = rows.map((r, i) => usable[i] ?? fallback ?? G_PER_TSP[herbDensity(r.herb)]);
   const sum = raw.reduce((s, x) => s + x, 0) || 1;
   return raw.map((x) => Math.max(0.05, Math.round((x / sum) * gramsPerCupTotal * 20) / 20));
 }
