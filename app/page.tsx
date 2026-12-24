@@ -69,6 +69,8 @@ interface NavEntry {
   selectedSoulConditionCategory?: string | null;
   pairingsInitialFocusId?: number | null;
   selectedAilmentKeyword?: string | null;
+  // Reproductive - Female Cycle Wheel tab: selected goal index (null = not on the wheel).
+  systemCycleGoal?: number | null;
   // Going back to this entry reopens the flowchart (its walk is kept in the modal).
   flowchartOpen?: boolean;
   // Going back to this entry reopens the intake assessment (its answers are kept in the modal).
@@ -121,6 +123,7 @@ export default function Home() {
   const [selectedSupplementId, setSelectedSupplementId] = useState<number | null>(null);
   const [selectedEssenceId, setSelectedEssenceId] = useState<number | null>(null);
   const [selectedSoulConditionCategory, setSelectedSoulConditionCategory] = useState<string | null>(null);
+  const [systemCycleGoal, setSystemCycleGoal] = useState<number | null>(null);
   const [history, setHistory] = useState<NavEntry[]>([]);
   const {
     flashcardsOpen, setFlashcardsOpen,
@@ -237,7 +240,7 @@ export default function Home() {
       formulaBuilderOpen, dosingCalculatorOpen, doubleExtractionOpen, menstruumCalculatorOpen]);
 
   const pushAndNavigate = (next: NavEntry, opts?: { reopenFlowchartOnBack?: boolean; reopenIntakeOnBack?: boolean }) => {
-    setHistory((prev) => [...prev, { viewMode, selectedHerbId, selectedActionId, selectedSystemId, selectedDisorderId, selectedRecipeId, selectedSupplementId, selectedEssenceId, selectedSoulConditionCategory, pairingsInitialFocusId, selectedAilmentKeyword, flowchartOpen: opts?.reopenFlowchartOnBack, intakeOpen: opts?.reopenIntakeOnBack }]);
+    setHistory((prev) => [...prev, { viewMode, selectedHerbId, selectedActionId, selectedSystemId, selectedDisorderId, selectedRecipeId, selectedSupplementId, selectedEssenceId, selectedSoulConditionCategory, pairingsInitialFocusId, selectedAilmentKeyword, systemCycleGoal, flowchartOpen: opts?.reopenFlowchartOnBack, intakeOpen: opts?.reopenIntakeOnBack }]);
     setViewMode(next.viewMode);
     setSelectedHerbId(next.selectedHerbId);
     setSelectedActionId(next.selectedActionId);
@@ -249,6 +252,7 @@ export default function Home() {
     setSelectedSoulConditionCategory(next.selectedSoulConditionCategory ?? null);
     setPairingsInitialFocusId(next.pairingsInitialFocusId ?? null);
     setSelectedAilmentKeyword(next.selectedAilmentKeyword ?? null);
+    setSystemCycleGoal(next.systemCycleGoal ?? null);
     setScrollTrigger((k) => k + 1);
   };
 
@@ -268,6 +272,7 @@ export default function Home() {
       setSelectedSoulConditionCategory(entry.selectedSoulConditionCategory ?? null);
       setPairingsInitialFocusId(entry.pairingsInitialFocusId ?? null);
       setSelectedAilmentKeyword(entry.selectedAilmentKeyword ?? null);
+      setSystemCycleGoal(entry.systemCycleGoal ?? null);
       if (entry.flowchartOpen) setFlowchartOpen(true);
       if (entry.intakeOpen) setIntakeOpen(true);
       return next;
@@ -881,6 +886,8 @@ export default function Home() {
             onDisorderChange={setSelectedDisorderId}
             selectedRecipeId={selectedRecipeId}
             onRecipeChange={setSelectedRecipeId}
+            cycleGoal={systemCycleGoal}
+            onCycleGoalChange={setSystemCycleGoal}
             onClassNotesClick={handleClassNotesClick}
             onAilmentKeywordClick={(keyword) => pushAndNavigate({ viewMode: 'class_notes', selectedHerbId: null, selectedActionId: null, selectedSystemId: null, selectedDisorderId: null, selectedAilmentKeyword: keyword })}
             onSystemClick={handleSystemClick}

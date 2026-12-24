@@ -33,7 +33,7 @@ const DEFAULT_SUPP_COLORS = { bubble: 'bg-indigo-50 hover:bg-indigo-100 border b
 import { supabase } from '@/lib/supabase';
 import { nameWithPart } from '@/lib/plant-part';
 import { TextPageLinks } from './TextPageLinks';
-import { EnergeticEmojis, PPBadge } from './EnergeticEmojis';
+import { EnergeticEmojis, PPBadge, SourceBadge } from './EnergeticEmojis';
 import type {
   Disorder,
   DisorderNote,
@@ -42,7 +42,16 @@ import type {
   DisorderPrescription,
   PrescriptionHerb,
   Supplement,
+  DisorderFormularyHerb,
+  Source,
 } from '@/types/database';
+
+const TIER_META: Record<number, { label: string; sub: string; cls: string; chip: string }> = {
+  1: { label: 'Tier 1: Tonic', sub: 'Nourishing foundation', cls: 'border-emerald-300 bg-emerald-50/60', chip: 'bg-emerald-100 text-emerald-800' },
+  2: { label: 'Tier 2: Specific', sub: 'Primary condition herbs', cls: 'border-sky-300 bg-sky-50/60', chip: 'bg-sky-100 text-sky-800' },
+  3: { label: 'Tier 3: Corollary', sub: 'Secondary support', cls: 'border-violet-300 bg-violet-50/60', chip: 'bg-violet-100 text-violet-800' },
+  4: { label: 'Tier 4: Vehicle', sub: 'Carries the formula to the organ', cls: 'border-amber-300 bg-amber-50/60', chip: 'bg-amber-100 text-amber-800' },
+};
 
 type NoteGroup = { heading: string | null; notes: DisorderNote[] };
 function groupByHeading(notes: DisorderNote[]): NoteGroup[] {
@@ -81,6 +90,8 @@ interface DisorderData extends Disorder {
     source_id: number | null;
     herbs: Herb;
   }>;
+  disorder_formulary_herbs: Array<DisorderFormularyHerb & { herbs: Herb }>;
+
   disorder_prescriptions: Array<
     DisorderPrescription & {
       prescription_herbs: Array<
@@ -105,6 +116,15 @@ interface DisorderData extends Disorder {
 
 interface InventoryEntry { in_stock: boolean; notes: string; }
 
+// Book text for a herb + action in this body system (body_system_formulary_herbs linked to an action)
+interface SystemActionNote {
+  herb_id: number;
+  primary_action_id: number;
+  description: string | null;
+  source_id: number;
+  herbs: Herb;
+}
+
 interface DisorderViewProps {
   bodySystemId?: number;
   onHerbClick?: (herbId: number) => void;
@@ -123,12 +143,26 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
   const [disorderListOpen, setDisorderListOpen] = useState(true);
   const [imageManifest, setImageManifest] = useState<Record<string, number>>({});
   const [strengthMap, setStrengthMap] = useState<Map<number, string>>(new Map());
+  const [sources, setSources] = useState<Map<number, Source>>(new Map());
+  const [systemActionNotes, setSystemActionNotes] = useState<SystemActionNote[]>([]);
+
+  useEffect(() => {
+    supabase
+      .from('sources')
+      .select('id, short_name, display_name, full_title, authors, year')
+      .then(({ data }) => setSources(new Map((data ?? []).map((src: Source) => [src.id, src]))));
+  }, []);
+  const bellebuonoId = useMemo(
+    () => Array.from(sources.values()).find((src) => src.short_name === 'bellebuono')?.id ?? null,
+    [sources],
+  );
   const subjectiveRef = useRef<HTMLDivElement | null>(null);
   const objectiveRef = useRef<HTMLDivElement | null>(null);
   const lifestyleRef = useRef<HTMLDivElement | null>(null);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const remediesRef = useRef<HTMLDivElement | null>(null);
   const prescriptionsRef = useRef<HTMLDivElement | null>(null);
+  const formularyRef = useRef<HTMLDivElement | null>(null);
   const foodSourcesRef = useRef<HTMLDivElement | null>(null);
   const [shopModalOpen, setShopModalOpen] = useState(false);
   const [checkedFoods, setCheckedFoods] = useState<Set<string>>(new Set());
@@ -156,7 +190,7 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
     if (!bodySystemId) return;
 
     try {
-      const [{ data, error }, { data: strengthData }] = await Promise.all([
+      const [{ data, error }, { data: strengthData }, { data: actionNoteData }] = await Promise.all([
         supabase
           .from('disorders')
           .select(`
@@ -182,6 +216,17 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
               source_id,
               herbs (*)
             ),
+            disorder_formulary_herbs (
+              id,
+              primary_action_id,
+              tiers,
+              group_label,
+              description,
+              is_mention,
+              sort_order,
+              source_id,
+              herbs (*)
+            ),
             disorder_prescriptions (
               *,
               prescription_herbs (
@@ -203,7 +248,15 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
           .from('herb_primary_actions')
           .select('herb_id, relative_strength')
           .eq('body_system_id', bodySystemId),
+        supabase
+          .from('body_system_formulary_herbs')
+          .select('herb_id, primary_action_id, description, source_id, herbs (*)')
+          .eq('body_system_id', bodySystemId)
+          .not('primary_action_id', 'is', null)
+          .not('description', 'is', null)
+          .order('sort_order'),
       ]);
+      setSystemActionNotes((actionNoteData ?? []) as unknown as SystemActionNote[]);
 
       if (error) throw error;
 
@@ -219,6 +272,7 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
         disorder_notes: disorder.disorder_notes.sort((a: DisorderNote, b: DisorderNote) => a.sort_order - b.sort_order),
         disorder_actions_indicated: disorder.disorder_actions_indicated.sort((a: any, b: any) => a.sort_order - b.sort_order),
         disorder_action_herbs: disorder.disorder_action_herbs.sort((a: any, b: any) => a.sort_order - b.sort_order),
+        disorder_formulary_herbs: (disorder.disorder_formulary_herbs ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order),
         disorder_specific_remedies: disorder.disorder_specific_remedies.sort((a: any, b: any) => {
           const nameOrder = a.herbs.common_name.localeCompare(b.herbs.common_name);
           if (nameOrder !== 0) return nameOrder;
@@ -446,6 +500,7 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
                 ...(selectedDisorder.disorder_notes.some((n) => n.section === 'general') ? [{ label: selectedDisorder.is_case_study ? 'Lifestyle' : 'Notes', ref: lifestyleRef }] : []),
                 ...((selectedDisorder.disorder_actions_indicated.length > 0 || selectedDisorder.disorder_action_herbs.length > 0) ? [{ label: 'Actions Indicated', ref: actionsRef }] : []),
                 ...(selectedDisorder.disorder_specific_remedies.length > 0 ? [{ label: 'Specific Remedies', ref: remediesRef }] : []),
+                ...(selectedDisorder.disorder_formulary_herbs.length > 0 ? [{ label: '4-Part Formulary', ref: formularyRef }] : []),
                 ...(selectedDisorder.disorder_prescriptions.length > 0 ? [{ label: 'Prescriptions', ref: prescriptionsRef }] : []),
                 ...(foodSourceList.length > 0 ? [{ label: 'Food Sources', ref: foodSourcesRef }] : []),
               ];
@@ -540,13 +595,38 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
                 </h3>
                 <ul className="list-disc list-inside space-y-2">
                   {selectedDisorder.disorder_notes
-                    .filter((n) => n.section === 'general')
+                    .filter((n) => n.section === 'general' && (bellebuonoId == null || n.source_id !== bellebuonoId))
                     .map((note) => (
                       <li key={note.id} className="text-gray-700">
                         {note.note_text}
                       </li>
                     ))}
                 </ul>
+                {(() => {
+                  const bNotes = selectedDisorder.disorder_notes.filter((n) => n.section === 'general' && bellebuonoId != null && n.source_id === bellebuonoId);
+                  if (bNotes.length === 0) return null;
+                  const hasOther = selectedDisorder.disorder_notes.some((n) => n.section === 'general' && n.source_id !== bellebuonoId);
+                  return (
+                    <div className={hasOther ? 'mt-4 pt-4 border-t border-green-200' : ''}>
+                      <div className="flex items-center gap-2 mb-2">
+                        <span className="text-xs font-semibold text-rose-700 uppercase tracking-widest">An Herbalist&apos;s Guide to Formulary</span>
+                        <SourceBadge source={sources.get(bellebuonoId!)} />
+                      </div>
+                      <div className="space-y-3">
+                        {groupByHeading(bNotes).map((group, i) => (
+                          <div key={i}>
+                            {group.heading && <p className="text-sm font-semibold text-green-800 mb-1">{group.heading}</p>}
+                            <div className="space-y-2">
+                              {group.notes.map((note) => (
+                                <p key={note.id} className="text-sm text-gray-700 leading-relaxed">{note.note_text}</p>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -564,6 +644,42 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
               const herbOnlyGroups = groupActionHerbs(
                 selectedDisorder.disorder_action_herbs.filter((h) => !indicatedIds.has(h.primary_actions.id))
               );
+
+              // Book text for herbs under this action: disorder-level entries first, then body-system entries
+              const BookNotes = ({ actionId }: { actionId: number }) => {
+                const seen = new Set<number>();
+                const notes: Array<{ herb: Herb; text: string; sourceId: number }> = [];
+                selectedDisorder.disorder_formulary_herbs.forEach((r) => {
+                  if (r.primary_action_id === actionId && r.description && !seen.has(r.herbs.id)) {
+                    seen.add(r.herbs.id);
+                    notes.push({ herb: r.herbs, text: r.description, sourceId: r.source_id });
+                  }
+                });
+                systemActionNotes.forEach((r) => {
+                  if (r.primary_action_id === actionId && r.description && !seen.has(r.herbs.id)) {
+                    seen.add(r.herbs.id);
+                    notes.push({ herb: r.herbs, text: r.description, sourceId: r.source_id });
+                  }
+                });
+                if (notes.length === 0) return null;
+                return (
+                  <div className="mt-2 space-y-1.5 border-t border-gray-100 pt-2">
+                    {notes.map((n) => (
+                      <div key={n.herb.id} className="flex items-start gap-1.5 text-sm">
+                        <SourceBadge source={sources.get(n.sourceId)} className="shrink-0 mt-0.5" />
+                        <p className="text-gray-700 line-clamp-3" title={n.text}>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); onHerbClick?.(n.herb.id); }}
+                            className="font-semibold text-gray-900 hover:text-green-700 hover:underline"
+                          >{nameWithPart(n.herb.common_name, n.herb.plant_part)}</button>
+                          <span className="text-gray-400"> - </span>
+                          {n.text}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                );
+              };
 
               const HerbPills = ({ herbs }: { herbs: typeof selectedDisorder.disorder_action_herbs }) => (
                 <div className="flex flex-wrap gap-2 mt-2">
@@ -612,6 +728,7 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
                               {item.description && <p className="text-sm text-gray-700">{item.description}</p>}
                             </button>
                             {herbs.length > 0 && <HerbPills herbs={herbs} />}
+                            <BookNotes actionId={item.primary_actions.id} />
                           </div>
                         );
                       })}
@@ -624,6 +741,7 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
                           {group.action.name}
                         </button>
                         <HerbPills herbs={selectedDisorder.disorder_action_herbs.filter((h) => h.primary_actions.id === group.action.id)} />
+                        <BookNotes actionId={group.action.id} />
                       </div>
                     ))}
                   </div>
@@ -647,8 +765,10 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <div className="font-semibold text-gray-900">{nameWithPart(item.herbs.common_name, item.herbs.plant_part)}</div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {item.source_id === 1 && (
+                          {item.source_id === 1 ? (
                             <PPBadge />
+                          ) : item.source_id != null && (
+                            <SourceBadge source={sources.get(item.source_id)} />
                           )}
                           <EnergeticEmojis temperature={item.herbs.temperature} moisture={item.herbs.moisture} tone={item.herbs.tone} temperatureInferred={item.herbs.temperature_inferred} moistureInferred={item.herbs.moisture_inferred} toneInferred={item.herbs.tone_inferred} className="text-sm leading-none" inStock={userInventory?.get(item.herbs.id)?.in_stock} inventoryNotes={userInventory?.get(item.herbs.id)?.notes} />
                         </div>
@@ -672,6 +792,91 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
               </div>
             )}
 
+            {/* 4-Part Formulary (Bellebuono tiers) */}
+            {selectedDisorder.disorder_formulary_herbs.length > 0 && (() => {
+              const rows = selectedDisorder.disorder_formulary_herbs;
+              const untiered = rows.filter((r) => r.tiers.length === 0);
+              const groups = new Map<string, typeof rows>();
+              untiered.forEach((r) => {
+                const k = r.group_label ?? 'Also named';
+                if (!groups.has(k)) groups.set(k, []);
+                groups.get(k)!.push(r);
+              });
+              const src = sources.get(rows[0].source_id);
+              const herbCard = (r: (typeof rows)[number], showTiers: boolean) => (
+                <button
+                  key={r.id}
+                  onClick={() => onHerbClick?.(r.herbs.id)}
+                  title={r.description ?? undefined}
+                  className={`w-full text-left border rounded-lg py-1.5 px-3 hover:shadow-md transition-all ${getTemperatureCard(r.herbs)}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-semibold text-gray-900 text-sm">{nameWithPart(r.herbs.common_name, r.herbs.plant_part)}</div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {showTiers && r.tiers.length > 1 && r.tiers.map((t) => (
+                        <span key={t} className={`text-[10px] font-semibold px-1 rounded ${TIER_META[t].chip}`}>T{t}</span>
+                      ))}
+                      <EnergeticEmojis temperature={r.herbs.temperature} moisture={r.herbs.moisture} tone={r.herbs.tone} temperatureInferred={r.herbs.temperature_inferred} moistureInferred={r.herbs.moisture_inferred} toneInferred={r.herbs.tone_inferred} className="text-sm leading-none" inStock={userInventory?.get(r.herbs.id)?.in_stock} inventoryNotes={userInventory?.get(r.herbs.id)?.notes} />
+                    </div>
+                  </div>
+                  <div className="text-xs italic text-gray-600">{r.herbs.latin_name}</div>
+                  {r.description && <p className="text-sm text-gray-700 mt-1 line-clamp-4">{r.description}</p>}
+                </button>
+              );
+              return (
+                <div className="border-l-4 border-rose-400 pl-4" ref={formularyRef}>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <h3 className="text-xl font-semibold text-gray-800">4-Part Formulary</h3>
+                    <SourceBadge source={src} />
+                  </div>
+                  <p className="text-xs text-gray-500 mb-3">
+                    Where {src?.display_name ?? 'the book'} places each herb in a 4-tier formula: Tonic (2 parts), Specific (1 part), Corollary (1 part), Vehicle (½ part).
+                  </p>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {[1, 2, 3, 4].map((t) => {
+                      const inTier = rows.filter((r) => r.tiers.includes(t));
+                      if (inTier.length === 0) return null;
+                      return (
+                        <div key={t} className={`rounded-lg border p-3 ${TIER_META[t].cls}`}>
+                          <div className="text-sm font-semibold text-gray-800">{TIER_META[t].label}</div>
+                          <div className="text-xs text-gray-500 mb-2">{TIER_META[t].sub}</div>
+                          <div className="space-y-2">{inTier.map((r) => herbCard(r, true))}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {groups.size > 0 && (
+                    <div className="mt-4 space-y-3">
+                      <div className="text-xs font-semibold text-gray-500 uppercase tracking-widest">Other herbs named (no tier given)</div>
+                      {Array.from(groups.entries()).map(([label, list]) => {
+                        const described = list.filter((r) => r.description);
+                        const named = list.filter((r) => !r.description);
+                        return (
+                          <div key={label}>
+                            <div className="text-sm font-semibold text-gray-700 mb-1">{label}</div>
+                            {described.length > 0 && <div className="grid gap-2 md:grid-cols-2 mb-2">{described.map((r) => herbCard(r, false))}</div>}
+                            {named.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {named.map((r) => (
+                                  <button
+                                    key={r.id}
+                                    onClick={() => onHerbClick?.(r.herbs.id)}
+                                    className={`text-sm border rounded-full px-2.5 py-0.5 hover:shadow ${getTemperatureCard(r.herbs)}`}
+                                  >
+                                    {nameWithPart(r.herbs.common_name, r.herbs.plant_part)}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Prescriptions */}
             {selectedDisorder.disorder_prescriptions.length > 0 && (
               <div className="border-l-4 border-purple-500 pl-4" ref={prescriptionsRef}>
@@ -684,10 +889,17 @@ export function DisorderView({ bodySystemId, onHerbClick, onActionClick, onSuppl
                       key={prescription.id}
                       className="border border-gray-200 rounded-lg p-4 bg-gray-50"
                     >
-                      {prescription.title && (
-                        <h4 className="text-lg font-semibold text-gray-800 mb-2">
-                          {prescription.title}
-                        </h4>
+                      {(prescription.title || prescription.source_id != null) && (
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          {prescription.title && (
+                            <h4 className="text-lg font-semibold text-gray-800">
+                              {prescription.title}
+                            </h4>
+                          )}
+                          {prescription.source_id != null && (
+                            <SourceBadge source={sources.get(prescription.source_id)} className="shrink-0 mt-1" />
+                          )}
+                        </div>
                       )}
 
                       <div className="mb-3 flex flex-wrap gap-3">

@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import type { PrimaryAction, Herb, BodySystem, StrengthLevel } from '@/types/database';
-import { EnergeticEmojis, PPBadge } from './EnergeticEmojis';
+import { EnergeticEmojis, PPBadge, SourceBadge } from './EnergeticEmojis';
 
 interface ActionDescription {
   id: number;
@@ -42,6 +42,11 @@ interface ActionViewProps {
 
 export function ActionView({ onHerbClick, onRecipeClick, selectedActionId, onActionIdChange, userInventory }: ActionViewProps) {
   const [actions, setActions] = useState<ActionData[]>([]);
+  const [sourceMap, setSourceMap] = useState<Map<number, { short_name: string; display_name: string; full_title: string | null; year: number | null }>>(new Map());
+  useEffect(() => {
+    supabase.from('sources').select('id, short_name, display_name, full_title, year')
+      .then(({ data }) => setSourceMap(new Map((data ?? []).map((src: { id: number; short_name: string; display_name: string; full_title: string | null; year: number | null }) => [src.id, src]))));
+  }, []);
   const [selectedAction, setSelectedAction] = useState<ActionData | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
@@ -315,8 +320,10 @@ export function ActionView({ onHerbClick, onRecipeClick, selectedActionId, onAct
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-sm italic text-gray-600 truncate min-w-0" title={item.herb.latin_name}>{item.herb.latin_name}</span>
                               <div className="flex items-center gap-1 shrink-0">
-                                {item.source_id === 1 && (
+                                {item.source_id === 1 ? (
                                   <PPBadge />
+                                ) : item.source_id != null && (
+                                  <SourceBadge source={sourceMap.get(item.source_id)} />
                                 )}
                                 {item.strength && getStrengthBadge(item.strength) && (
                                   <span className={`text-xs font-semibold px-1.5 py-0.5 rounded ${getStrengthBadge(item.strength)}`}>

@@ -109,6 +109,7 @@ export interface DisorderNote {
   sort_order: number;
   section: string;
   heading?: string | null;
+  source_id?: number | null;
   created_at: string;
 }
 
@@ -146,7 +147,30 @@ export interface DisorderPrescription {
   title?: string;
   instructions: string;
   sort_order: number;
+  source_id?: number | null;
   created_at: string;
+}
+
+// A herb a source places in the 4-tier formula for a disorder (Bellebuono, An Herbalist's Guide to Formulary).
+// tiers: 1 tonic, 2 specific, 3 corollary, 4 vehicle; empty when the book names the herb without a tier.
+export interface DisorderFormularyHerb {
+  id: number;
+  primary_action_id: number | null;
+  tiers: number[];
+  group_label: string | null;
+  description: string | null;
+  is_mention: boolean;
+  sort_order: number;
+  source_id: number;
+}
+
+export interface Source {
+  id: number;
+  short_name: string;
+  display_name: string;
+  full_title: string | null;
+  authors: string | null;
+  year: number | null;
 }
 
 export interface PrescriptionHerb {

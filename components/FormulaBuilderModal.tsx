@@ -19,10 +19,63 @@ interface Herb {
   tone: string | null;
 }
 
+interface ClassNote {
+  keywords: string[];
+  snippet: string | null;
+  className: string | null;
+}
+
 interface Candidate {
   herb: Herb;
   context: string;
   score: number;
+  classNote?: ClassNote;
+  // 4-part only: 'book' = placed in this tier by Bellebuono (the 4-part method's source), 'other' = Hoffmann-derived list
+  origin?: 'book' | 'other';
+}
+
+type TierRow = { tiers: number[]; group_label: string | null; description: string | null; herbs: Herb };
+
+type Disorder = { id: number; name: string; search_keywords: string[] };
+
+const HERB_COLS = 'id, latin_name, common_name, plant_part, temperature, moisture, tone, temperature_inferred, moisture_inferred, tone_inferred';
+
+// Quote a value for a PostgREST or() filter, escaping ilike wildcards so it matches literally
+function pgQuote(v: string, wrap = ''): string {
+  const escaped = v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[%_]/g, (m) => `\\${m}`);
+  return `"${wrap}${escaped}${wrap}"`;
+}
+
+// Attach class-notes info to candidates, then re-sort: energetics first, class-taught herbs next, then name
+function withClassNotes(list: Candidate[], notes: Map<number, ClassNote>): Candidate[] {
+  return list
+    .map((c) => (notes.has(c.herb.id) ? { ...c, classNote: notes.get(c.herb.id) } : c))
+    .sort((a, b) =>
+      Number(a.origin === 'other') - Number(b.origin === 'other')
+      || b.score - a.score
+      || Number(!!b.classNote) - Number(!!a.classNote)
+      || a.herb.latin_name.localeCompare(b.herb.latin_name));
+}
+
+// Bellebuono tier rows -> candidates (one per herb, first description wins)
+function tierCandidates(rows: TierRow[], tier: number, constitution: Constitution): Candidate[] {
+  const map = new Map<number, Candidate>();
+  for (const r of rows) {
+    if (!r.herbs || !r.tiers.includes(tier) || map.has(r.herbs.id)) continue;
+    map.set(r.herbs.id, {
+      herb: r.herbs,
+      context: r.description ?? r.group_label ?? '',
+      score: scoreHerb(r.herbs, constitution),
+      origin: 'book',
+    });
+  }
+  return Array.from(map.values());
+}
+
+// Book picks first, then the other list without herbs the book already placed
+function bookThenOther(book: Candidate[], other: Candidate[]): Candidate[] {
+  const seen = new Set(book.map((c) => c.herb.id));
+  return [...book, ...other.filter((c) => !seen.has(c.herb.id)).map((c) => ({ ...c, origin: 'other' as const }))];
 }
 
 interface Constitution {
@@ -88,11 +141,14 @@ const ROLE_INFO: Record<Role, string[]> = {
     'Sorted by energetics match.',
   ],
   specific: [
-    'Herbs explicitly recorded as specific remedies for this disorder — chosen for their energetic or symptom precision.',
+    'Herbs explicitly recorded as specific remedies for this disorder - chosen for their energetic or symptom precision.',
     'The italicised note on each card is the rationale from the source material.',
+    'If the book records no specifics, herbs taught in class for this condition are shown instead.',
     'Sorted by energetics match.',
   ],
 };
+
+const CLASS_NOTE_INFO = 'A "Class" tag marks herbs your class notes tied to this condition. Within the same energetics match, tagged herbs sort first.';
 
 // Herbs with opposing energetics to patient constitution score higher
 function scoreHerb(herb: Herb, c: Constitution): number {
@@ -192,22 +248,27 @@ const FOUR_ROLE_CFG = {
 const FOUR_ROLE_INFO: Record<FourPartRole, string[]> = {
   tonic: [
     'Trophorestorative herbs that nourish and sustain an organ or body system long-term.',
+    'Bellebuono\'s tier 1 tonics come first: her picks for this disorder plus her Tonics by Body System list. Hoffmann\'s tonic-action herbs follow.',
     'Safe for ongoing use — often consumed as foods or teas.',
     'Listed at 2 parts — double the quantity of the other tiers.',
   ],
   specific: [
     'The primary herb for the given condition or illness.',
     'Directly targets the body system or the illness itself.',
+    'Bellebuono\'s tier 2 picks for this disorder come first, then Hoffmann\'s specific remedies.',
+    'If neither book records specifics, herbs taught in class for this condition are shown instead.',
     'Listed at 1 part.',
   ],
   corollary: [
     'Addresses secondary issues that accompany the condition — bitters, warming herbs, or herbs supporting a secondary body system.',
     'Can also help the Tier 2 specific work more effectively.',
+    'Bellebuono\'s tier 3 picks come first, then Hoffmann\'s synergist herbs for the disorder.',
     'Listed at 1 part.',
   ],
   vehicle: [
     '"Carrier" herb with a pronounced affinity for the target organ or body system.',
     'Ushers the other herbs to where they\'re needed in the body.',
+    'Bellebuono\'s tier 4 picks come first, then herbs linked to the body system.',
     'Optional — can be left out, or replaced by an extra Tier 1 or Tier 3 herb.',
     'Listed at ½ part when used.',
   ],
@@ -224,9 +285,9 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
 
   // Stage 1
   const [systems, setSystems] = useState<{ id: number; name: string }[]>([]);
-  const [disorders, setDisorders] = useState<{ id: number; name: string }[]>([]);
+  const [disorders, setDisorders] = useState<Disorder[]>([]);
   const [selectedSystem, setSelectedSystem] = useState<{ id: number; name: string } | null>(null);
-  const [selectedDisorder, setSelectedDisorder] = useState<{ id: number; name: string } | null>(null);
+  const [selectedDisorder, setSelectedDisorder] = useState<Disorder | null>(null);
   const [constitution, setConstitution] = useState<Constitution>({
     temperature: 'neutral',
     moisture: 'neutral',
@@ -237,6 +298,8 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
   const [candidates, setCandidates] = useState<Record<Role, Candidate[]>>(EMPTY_CANDIDATES);
   const [selected, setSelected] = useState<Record<Role, Herb | null>>(EMPTY_SELECTED);
   const [specificIsFallback, setSpecificIsFallback] = useState(false);
+  // Where the Specific list came from when the book has no specific remedies
+  const [specificSource, setSpecificSource] = useState<'book' | 'class' | 'fallback'>('book');
 
   // 4-part formula state
   const [formulaType, setFormulaType] = useState<FormulaType | null>(null);
@@ -245,6 +308,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
   const [activeFourRole, setActiveFourRole] = useState<FourPartRole>('tonic');
   const [infoOpenFourRole, setInfoOpenFourRole] = useState<FourPartRole | null>(null);
   const [fourSpecificIsFallback, setFourSpecificIsFallback] = useState(false);
+  const [fourSpecificFromBook, setFourSpecificFromBook] = useState(false);
 
   // Stage 3 — menstruum data for selected herbs
   const [reviewMenstruum, setReviewMenstruum] = useState<Record<number, string>>({});
@@ -268,7 +332,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
     if (!selectedSystem) { setDisorders([]); setSelectedDisorder(null); return; }
     supabase
       .from('disorders')
-      .select('id, name')
+      .select('id, name, search_keywords')
       .eq('body_system_id', selectedSystem.id)
       .order('sort_order')
       .then(({ data }) => setDisorders(data ?? []));
@@ -305,7 +369,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
     if (type === '3part') setSelected(EMPTY_SELECTED);
     else setFourSelected(EMPTY_FOUR_SELECTED);
     // Round 1: everything we can fetch in parallel
-    const [baseRes, synRes, specRes, prescIdRes, indicatedActionsRes] = await Promise.all([
+    const [baseRes, synRes, specRes, prescIdRes, indicatedActionsRes, tierRes, sysTonicRes] = await Promise.all([
       supabase
         .from('herb_primary_actions')
         .select('herbs(id, latin_name, common_name, plant_part, temperature, moisture, tone, temperature_inferred, moisture_inferred, tone_inferred), primary_actions(name)')
@@ -326,6 +390,17 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
         .from('disorder_actions_indicated')
         .select('primary_action_id')
         .eq('disorder_id', selectedDisorder.id),
+      supabase
+        .from('disorder_formulary_herbs')
+        .select(`tiers, group_label, description, herbs(${HERB_COLS})`)
+        .eq('disorder_id', selectedDisorder.id)
+        .order('sort_order'),
+      supabase
+        .from('body_system_formulary_herbs')
+        .select(`tiers, group_label, description, herbs(${HERB_COLS})`)
+        .eq('body_system_id', selectedSystem.id)
+        .contains('tiers', [1])
+        .order('sort_order'),
     ]);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -384,34 +459,97 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
       }))
       .sort((a: Candidate, b: Candidate) => b.score - a.score || a.herb.latin_name.localeCompare(b.herb.latin_name));
 
+    // Class notes: herbs tagged with an ailment keyword matching the disorder name or its search keywords
+    const terms = Array.from(new Set([selectedDisorder.name, ...(selectedDisorder.search_keywords ?? [])].map((t) => t.trim()).filter(Boolean)));
+    const classNotes = new Map<number, ClassNote>();
+    const classRows: { herbs: Herb }[] = [];
+    const kwRes = await supabase
+      .from('herb_keywords')
+      .select(`keyword, herbs(${HERB_COLS})`)
+      .eq('category', 'ailment')
+      .not('herb_id', 'is', null)
+      .or(terms.map((t) => `keyword.ilike.${pgQuote(t)}`).join(','));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const row of (kwRes.data ?? []) as any[]) {
+      const herb = row.herbs as Herb | null;
+      if (!herb) continue;
+      const existing = classNotes.get(herb.id);
+      if (existing) {
+        if (!existing.keywords.includes(row.keyword)) existing.keywords.push(row.keyword);
+      } else {
+        classNotes.set(herb.id, { keywords: [row.keyword], snippet: null, className: null });
+        classRows.push({ herbs: herb });
+      }
+    }
+    // One supporting snippet per herb: the first class note mentioning a matched keyword
+    if (classNotes.size > 0) {
+      const matchedKeywords = Array.from(new Set(Array.from(classNotes.values()).flatMap((n) => n.keywords)));
+      const snipRes = await supabase
+        .from('class_note_snippets')
+        .select('herb_id, snippet_text, class_name, sort_order')
+        .in('herb_id', Array.from(classNotes.keys()))
+        .or(matchedKeywords.map((k) => `snippet_text.ilike.${pgQuote(k, '%')}`).join(','))
+        .order('sort_order');
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      for (const sn of (snipRes.data ?? []) as any[]) {
+        const note = classNotes.get(sn.herb_id);
+        if (!note || note.snippet) continue;
+        const text = (sn.snippet_text as string).toLowerCase();
+        if (!note.keywords.some((k) => text.includes(k.toLowerCase()))) continue;
+        note.snippet = sn.snippet_text;
+        note.className = sn.class_name;
+      }
+    }
+
     const synCandidates = buildCandidates(synRows, constitution);
     // Fallback: if no synergist data at all, reuse specific remedies so the column is never empty
     const synFallback: Candidate[] = synCandidates.length === 0
       ? specList.map((c) => ({ ...c, context: c.context ? `${c.context} · from specific remedies` : 'from specific remedies' }))
       : synCandidates;
 
-    // Fallback: if no specific remedies, reuse synergist candidates so the column is never empty
-    const usingSpecFallback = specList.length === 0 && synFallback.length > 0;
-    const specFallback: Candidate[] = usingSpecFallback ? synFallback : specList;
-    setSpecificIsFallback(usingSpecFallback);
+    // Fallback when the book records no specific remedies:
+    // 1) herbs taught in class for this condition, 2) otherwise the synergist list
+    const classList = buildCandidates(classRows, constitution);
+    let specSource: 'book' | 'class' | 'fallback' = 'book';
+    let specResolved: Candidate[] = specList;
+    if (specList.length === 0 && classList.length > 0) {
+      specSource = 'class';
+      specResolved = classList;
+    } else if (specList.length === 0 && synFallback.length > 0) {
+      specSource = 'fallback';
+      specResolved = synFallback;
+    }
+    setSpecificSource(specSource);
+    setSpecificIsFallback(specSource === 'fallback');
+
+    const tag = (list: Candidate[]) => withClassNotes(list, classNotes);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const baseRows = (baseRes.data ?? []) as any[];
 
     if (type === '3part') {
       setCandidates({
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        base: buildCandidates((baseRes.data ?? []) as any[], constitution, true),
-        synergist: synFallback,
-        specific: specFallback,
+        base: tag(buildCandidates(baseRows, constitution, true)),
+        synergist: tag(synFallback),
+        specific: tag(specResolved),
       });
     } else {
-      const usingFourSpecFallback = specList.length === 0 && synFallback.length > 0;
-      setFourSpecificIsFallback(usingFourSpecFallback);
+      // Bellebuono's own tier placements lead each tier; Hoffmann-derived lists follow
+      const tierRows = (tierRes.data ?? []) as unknown as TierRow[];
+      const sysTonics = ((sysTonicRes.data ?? []) as unknown as TierRow[]).map((r) => ({
+        ...r,
+        description: r.description ? `${r.group_label}: ${r.description}` : r.group_label,
+      }));
+      const bookTonic = tierCandidates([...tierRows, ...sysTonics], 1, constitution);
+      const bookSpecific = tierCandidates(tierRows, 2, constitution);
+      const bookCorollary = tierCandidates(tierRows, 3, constitution);
+      const bookVehicle = tierCandidates(tierRows, 4, constitution);
+      setFourSpecificIsFallback(bookSpecific.length === 0 && specSource === 'fallback');
+      setFourSpecificFromBook(bookSpecific.length > 0);
       setFourCandidates({
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        tonic: buildCandidates((baseRes.data ?? []) as any[], constitution, true),
-        specific: usingFourSpecFallback ? synFallback : specList,
-        corollary: synFallback,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        vehicle: buildCandidates((baseRes.data ?? []) as any[], constitution, false),
+        tonic: tag(bookThenOther(bookTonic, buildCandidates(baseRows, constitution, true))),
+        specific: tag(bookThenOther(bookSpecific, specResolved)),
+        corollary: tag(bookThenOther(bookCorollary, synFallback)),
+        vehicle: tag(bookThenOther(bookVehicle, buildCandidates(baseRows, constitution, false))),
       });
     }
     setLoading(false);
@@ -450,6 +588,29 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
         </span>
       ));
 
+  const classBadge = (c: Candidate) => {
+    if (!c.classNote) return null;
+    const title = [
+      `Taught in class for: ${c.classNote.keywords.join(', ')}`,
+      c.classNote.className ? `(${c.classNote.className})` : '',
+      c.classNote.snippet ?? '',
+    ].filter(Boolean).join('\n');
+    return (
+      <span title={title} className="text-xs px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300">
+        Class
+      </span>
+    );
+  };
+
+  // Shown on cards whose list came from class notes, so the rationale is visible without hovering
+  const classNoteLine = (c: Candidate) => {
+    if (!c.classNote || c.context) return null;
+    const text = c.classNote.snippet ?? `Taught in class for ${c.classNote.keywords.join(', ')}`;
+    return (
+      <div title={text} className="text-xs text-rose-700/80 dark:text-rose-300/80 italic mt-1 line-clamp-2">{text}</div>
+    );
+  };
+
   const scoreDots = (score: number, dotClass: string) => (
     <div className="flex gap-0.5 flex-shrink-0" title={`${score}/3 energetics match`}>
       {[0, 1, 2].map((i) => (
@@ -480,7 +641,8 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
             {c.context && (
               <div title={c.context} className="text-xs text-gray-400 dark:text-gray-500 mt-1 line-clamp-2">{c.context}</div>
             )}
-            <div className="flex flex-wrap gap-1 mt-1.5">{energeticBadges(c.herb)}</div>
+            {classNoteLine(c)}
+            <div className="flex flex-wrap gap-1 mt-1.5">{classBadge(c)}{energeticBadges(c.herb)}</div>
           </div>
           <div className="pt-0.5">{scoreDots(c.score, cfg.dot)}</div>
         </div>
@@ -510,7 +672,8 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
             {c.context && (
               <div title={c.context} className="text-xs text-gray-400 dark:text-gray-500 mt-1 line-clamp-2">{c.context}</div>
             )}
-            <div className="flex flex-wrap gap-1 mt-1.5">{energeticBadges(c.herb)}</div>
+            {classNoteLine(c)}
+            <div className="flex flex-wrap gap-1 mt-1.5">{classBadge(c)}{energeticBadges(c.herb)}</div>
           </div>
           <div className="pt-0.5">{scoreDots(c.score, cfg.dot)}</div>
         </div>
@@ -960,7 +1123,12 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
                   <div className="text-xs text-gray-500 dark:text-gray-400">{cfg.sub}</div>
                   {role === 'specific' && specificIsFallback && (
                     <div className="text-xs text-amber-600 dark:text-amber-400 mt-1 italic">
-                      No specific remedies recorded — showing synergist list instead.
+                      No specific remedies recorded - showing synergist list instead.
+                    </div>
+                  )}
+                  {role === 'specific' && specificSource === 'class' && (
+                    <div className="text-xs text-rose-600 dark:text-rose-400 mt-1 italic">
+                      No book specifics recorded - showing herbs taught in class for this condition.
                     </div>
                   )}
                   {sel && (
@@ -973,6 +1141,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
                       {ROLE_INFO[role].map((line, i) => (
                         <li key={i} className="text-xs text-gray-600 dark:text-gray-300 leading-snug">{line}</li>
                       ))}
+                      <li className="text-xs text-rose-700 dark:text-rose-300 leading-snug">{CLASS_NOTE_INFO}</li>
                     </ul>
                   )}
                 </div>
@@ -1100,7 +1269,12 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
                   )}
                   {role === 'specific' && fourSpecificIsFallback && (
                     <div className="text-xs text-amber-600 dark:text-amber-400 mt-1 italic">
-                      No specific remedies recorded — showing corollary list instead.
+                      No specific remedies recorded - showing corollary list instead.
+                    </div>
+                  )}
+                  {role === 'specific' && specificSource === 'class' && !fourSpecificFromBook && (
+                    <div className="text-xs text-rose-600 dark:text-rose-400 mt-1 italic">
+                      No book specifics recorded - showing herbs taught in class for this condition.
                     </div>
                   )}
                   {sel && (
@@ -1113,6 +1287,7 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
                       {FOUR_ROLE_INFO[role].map((line, i) => (
                         <li key={i} className="text-xs text-gray-600 dark:text-gray-300 leading-snug">{line}</li>
                       ))}
+                      <li className="text-xs text-rose-700 dark:text-rose-300 leading-snug">{CLASS_NOTE_INFO}</li>
                     </ul>
                   )}
                 </div>
@@ -1129,7 +1304,28 @@ export function FormulaBuilderModal({ isOpen, onClose, onHerbClick, onTransferTo
                         : 'No body-system herbs found.'}
                     </p>
                   ) : (
-                    list.map((c) => fourCandidateCard(c, role))
+                    list.map((c, i) => {
+                      const hasBook = list[0]?.origin === 'book';
+                      const prev = list[i - 1];
+                      let divider: string | null = null;
+                      if (hasBook && i === 0) divider = 'Bellebuono';
+                      else if (hasBook && c.origin === 'other' && prev?.origin === 'book') {
+                        divider = role === 'tonic' ? 'Hoffmann tonic herbs'
+                          : role === 'specific' ? (specificSource === 'class' ? 'Taught in class' : specificSource === 'fallback' ? 'Synergist list' : 'Hoffmann specific remedies')
+                          : role === 'corollary' ? 'Hoffmann synergists'
+                          : 'Body-system herbs';
+                      }
+                      return (
+                        <div key={c.herb.id}>
+                          {divider && (
+                            <div className={`text-[10px] font-semibold uppercase tracking-wider px-1 pb-1 ${i === 0 ? 'text-rose-600 dark:text-rose-400' : 'text-gray-400 dark:text-gray-500 pt-2 border-t border-gray-200 dark:border-gray-700'}`}>
+                              {divider}
+                            </div>
+                          )}
+                          {fourCandidateCard(c, role)}
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               </div>

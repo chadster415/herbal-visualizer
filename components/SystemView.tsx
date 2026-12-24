@@ -6,12 +6,16 @@ import { supabase } from '@/lib/supabase';
 import type { BodySystem, Herb, PrimaryAction, StrengthLevel } from '@/types/database';
 import { DisorderView } from './DisorderView';
 import { RecipeView } from './RecipeView';
-import { EnergeticEmojis } from './EnergeticEmojis';
+import { EnergeticEmojis, SourceBadge } from './EnergeticEmojis';
+import { MenstrualCycleWheel } from './MenstrualCycleWheel';
+
+const CYCLE_WHEEL_SYSTEM = 'Reproductive - Female';
 
 interface SystemNote {
   id: number;
   note_text: string;
   sort_order: number;
+  heading?: string | null;
 }
 
 interface DisorderListItem {
@@ -45,6 +49,8 @@ type FuseEntry =
 
 interface InventoryEntry { in_stock: boolean; notes: string; }
 
+type SourceInfo = { id: number; short_name: string; display_name: string; full_title: string | null; year: number | null };
+
 interface SystemViewProps {
   onHerbClick?: (herbId: number) => void;
   onActionClick?: (actionId: number) => void;
@@ -56,6 +62,8 @@ interface SystemViewProps {
   onDisorderChange?: (id: number | null) => void;
   selectedRecipeId?: number | null;
   onRecipeChange?: (id: number | null) => void;
+  cycleGoal?: number | null;
+  onCycleGoalChange?: (goal: number | null) => void;
   onClassNotesClick?: () => void;
   onAilmentKeywordClick?: (keyword: string) => void;
   onSystemClick?: (systemId: number) => void;
@@ -67,12 +75,14 @@ interface SystemViewProps {
   onToggleRecipeBookmark?: (recipeId: number) => void;
 }
 
-export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTransferToDosing, selectedSystemId, onSystemChange, selectedDisorderId, onDisorderChange, selectedRecipeId, onRecipeChange, onClassNotesClick, onAilmentKeywordClick, onSystemClick, onActionNameClick, userInventory, isLoggedIn, onOpenRecipeInTeaBuilder, bookmarkedRecipeIds, onToggleRecipeBookmark }: SystemViewProps) {
+export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTransferToDosing, selectedSystemId, onSystemChange, selectedDisorderId, onDisorderChange, selectedRecipeId, onRecipeChange, cycleGoal, onCycleGoalChange, onClassNotesClick, onAilmentKeywordClick, onSystemClick, onActionNameClick, userInventory, isLoggedIn, onOpenRecipeInTeaBuilder, bookmarkedRecipeIds, onToggleRecipeBookmark }: SystemViewProps) {
   const [systems, setSystems] = useState<SystemData[]>([]);
+  const [bookActionNotes, setBookActionNotes] = useState<Map<string, { text: string; sourceId: number }>>(new Map());
+  const [sourceMap, setSourceMap] = useState<Map<number, SourceInfo>>(new Map());
   const [inferredAilments, setInferredAilments] = useState<InferredAilment[]>([]);
   const [selectedSystem, setSelectedSystem] = useState<SystemData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'actions' | 'disorders' | 'recipes'>('actions');
+  const [viewMode, setViewMode] = useState<'actions' | 'disorders' | 'recipes' | 'cycle'>(cycleGoal != null ? 'cycle' : 'actions');
   const [disorderSearch, setDisorderSearch] = useState('');
   const [dropdownIndex, setDropdownIndex] = useState(-1);
   const [mobileListOpen, setMobileListOpen] = useState(false);
@@ -127,25 +137,47 @@ export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTr
     const system = systems.find((s) => s.id === selectedSystemId);
     if (system) {
       setSelectedSystem(system);
-      if (selectedDisorderId != null) setViewMode('disorders');
+      if (cycleGoal != null && system.name === CYCLE_WHEEL_SYSTEM) setViewMode('cycle');
+      else if (selectedDisorderId != null) setViewMode('disorders');
       else if (selectedRecipeId != null) setViewMode('recipes');
       else setViewMode('actions');
     }
   }, [selectedSystemId, systems]);
 
+  // Keep the page's nav state in step with the Cycle Wheel tab so Back returns to it.
+  useEffect(() => {
+    if (viewMode === 'cycle' && cycleGoal == null) onCycleGoalChange?.(0);
+    else if (viewMode !== 'cycle' && cycleGoal != null && selectedSystem) onCycleGoalChange?.(null);
+  }, [viewMode, selectedSystem?.id]);
+
   async function fetchSystems() {
     try {
-      const [{ data, error }, { data: disorderData }, { data: notesData }, { data: kwData }, { data: synonymsData }, { data: recipeData }] = await Promise.all([
+      const [{ data, error }, { data: disorderData }, { data: notesData }, { data: kwData }, { data: synonymsData }, { data: recipeData }, { data: bookData }, { data: sourceData }] = await Promise.all([
         supabase
           .from('body_systems')
           .select(`*, herb_primary_actions (herbs (*), primary_actions (*), relative_strength)`)
           .order('name'),
         supabase.from('disorders').select('id, name, body_system_id, sort_order, is_case_study, search_keywords').order('sort_order'),
-        supabase.from('body_system_notes').select('body_system_id, id, note_text, sort_order').order('sort_order'),
+        supabase.from('body_system_notes').select('body_system_id, id, note_text, sort_order, heading').order('sort_order'),
         supabase.rpc('get_ailment_keywords'),
         supabase.from('ailment_search_terms').select('ailment_keyword, synonyms'),
         supabase.from('recipe_body_systems').select('body_system_id, recipe_id'),
+        supabase
+          .from('body_system_formulary_herbs')
+          .select('body_system_id, primary_action_id, herb_id, description, source_id')
+          .not('primary_action_id', 'is', null)
+          .not('description', 'is', null),
+        supabase.from('sources').select('id, short_name, display_name, full_title, year'),
       ]);
+
+      // Book text per body system + action + herb
+      const notes = new Map<string, { text: string; sourceId: number }>();
+      (bookData ?? []).forEach((r: { body_system_id: number; primary_action_id: number; herb_id: number; description: string; source_id: number }) => {
+        const k = `${r.body_system_id}|${r.primary_action_id}|${r.herb_id}`;
+        if (!notes.has(k)) notes.set(k, { text: r.description, sourceId: r.source_id });
+      });
+      setBookActionNotes(notes);
+      setSourceMap(new Map((sourceData ?? []).map((src: { id: number }) => [src.id, src as SourceInfo])));
 
       if (error) throw error;
 
@@ -158,7 +190,7 @@ export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTr
       const notesMap = new Map<number, SystemNote[]>();
       notesData?.forEach((n) => {
         if (!notesMap.has(n.body_system_id)) notesMap.set(n.body_system_id, []);
-        notesMap.get(n.body_system_id)!.push({ id: n.id, note_text: n.note_text, sort_order: n.sort_order });
+        notesMap.get(n.body_system_id)!.push({ id: n.id, note_text: n.note_text, sort_order: n.sort_order, heading: n.heading });
       });
 
       const recipeCountMap = new Map<number, number>();
@@ -215,11 +247,11 @@ export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTr
   };
 
   const groupByAction = (systemData: SystemData) => {
-    const grouped = new Map<string, Array<{ herb: Herb; strength: StrengthLevel | null }>>();
+    const grouped = new Map<string, Array<{ herb: Herb; strength: StrengthLevel | null; actionId: number }>>();
     systemData.herb_primary_actions.forEach((item) => {
       const actionName = item.primary_actions.name;
       if (!grouped.has(actionName)) grouped.set(actionName, []);
-      grouped.get(actionName)!.push({ herb: item.herbs, strength: item.relative_strength });
+      grouped.get(actionName)!.push({ herb: item.herbs, strength: item.relative_strength, actionId: item.primary_actions.id });
     });
     return grouped;
   };
@@ -311,7 +343,7 @@ export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTr
               <h2 className="text-3xl font-bold text-green-800">
                 {selectedSystem.name} System
               </h2>
-              {((selectedSystem.disorder_count ?? 0) > 0 || (selectedSystem.recipe_count ?? 0) > 0) && (
+              {((selectedSystem.disorder_count ?? 0) > 0 || (selectedSystem.recipe_count ?? 0) > 0 || selectedSystem.name === CYCLE_WHEEL_SYSTEM) && (
                 <div className="flex gap-2 shrink-0 flex-wrap">
                   {(selectedSystem.disorder_count ?? 0) > 0 && (
                     <button
@@ -347,11 +379,37 @@ export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTr
                       Recipes ({selectedSystem.recipe_count})
                     </button>
                   )}
+                  {selectedSystem.name === CYCLE_WHEEL_SYSTEM && (
+                    <button
+                      onClick={() => setViewMode('cycle')}
+                      className={`px-4 py-2 rounded-lg font-medium transition-all ${
+                        viewMode === 'cycle'
+                          ? 'bg-green-600 text-white'
+                          : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                      }`}
+                    >
+                      Cycle Wheel
+                    </button>
+                  )}
                 </div>
               )}
             </div>
 
-            {viewMode === 'disorders' && (selectedSystem.disorder_count ?? 0) > 0 ? (
+            {viewMode === 'cycle' && selectedSystem.name === CYCLE_WHEEL_SYSTEM ? (
+              <div className="mt-4">
+                <MenstrualCycleWheel
+                  selected={cycleGoal ?? 0}
+                  onSelect={(i) => onCycleGoalChange?.(i)}
+                  onHerbClick={onHerbClick}
+                  onViewRecipe={(recipeId) => {
+                    onRecipeChange?.(recipeId);
+                    setViewMode('recipes');
+                  }}
+                  onOpenInTeaBuilder={onOpenRecipeInTeaBuilder}
+                  userInventory={userInventory}
+                />
+              </div>
+            ) : viewMode === 'disorders' && (selectedSystem.disorder_count ?? 0) > 0 ? (
               <div className="mt-4">
                 <DisorderView
                   bodySystemId={selectedSystem.id}
@@ -386,7 +444,10 @@ export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTr
                     <h3 className="text-xs font-semibold text-green-600 uppercase tracking-widest mb-3">Notes</h3>
                     <ul className="list-disc list-inside space-y-2">
                       {selectedSystem.system_notes!.map((note) => (
-                        <li key={note.id} className="text-gray-700">{note.note_text}</li>
+                        <li key={note.id} className="text-gray-700">
+                          {note.heading && <span className="font-semibold text-green-800">{note.heading}: </span>}
+                          {note.note_text}
+                        </li>
                       ))}
                     </ul>
                   </div>
@@ -416,6 +477,16 @@ export function SystemView({ onHerbClick, onActionClick, onSupplementClick, onTr
                                   </span>
                                 )}
                               </div>
+                              {(() => {
+                                const note = bookActionNotes.get(`${selectedSystem.id}|${item.actionId}|${item.herb.id}`);
+                                if (!note) return null;
+                                return (
+                                  <div className="mt-1.5 pt-1.5 border-t border-black/5 flex items-start gap-1.5" title={note.text}>
+                                    <SourceBadge source={sourceMap.get(note.sourceId)} className="shrink-0 mt-0.5" />
+                                    <p className="text-xs text-gray-600 line-clamp-3">{note.text}</p>
+                                  </div>
+                                );
+                              })()}
                             </button>
                           ))}
                         </div>

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, Fragment, type ReactNode } fr
 import { PairingsView } from './PairingsView';
 import { LinkIcon, CameraIcon, ChevronDownIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { supabase } from '@/lib/supabase';
-import { EnergeticEmojis, PPBadge } from './EnergeticEmojis';
+import { EnergeticEmojis, PPBadge, SourceBadge } from './EnergeticEmojis';
 import { InferredEnergeticsModal } from './InferredEnergeticsModal';
 import { InferredTasteModal } from './InferredTasteModal';
 import { ContraindicationsModal } from './ContraindicationsModal';
@@ -83,7 +83,13 @@ interface HerbData extends Herb {
     body_system_note: string | null;
     relative_strength: StrengthLevel | null;
     source_id: number | null;
-    sources: { display_name: string } | null;
+    sources: { short_name: string; display_name: string; full_title: string | null; year: number | null } | null;
+  }>;
+  body_system_formulary_herbs?: Array<{
+    primary_action_id: number | null;
+    body_system_id: number;
+    description: string | null;
+    sources: { short_name: string; display_name: string; full_title: string | null; year: number | null };
   }>;
   herb_source_notes?: SourceNote[];
   herb_drug_interactions?: DrugInteraction[];
@@ -95,6 +101,17 @@ interface HerbData extends Herb {
     disorders: Disorder & { body_systems: BodySystem };
     description: string;
     source_id: number | null;
+  }>;
+  disorder_formulary_herbs?: Array<{
+    disorders: Disorder & { body_systems: BodySystem };
+    tiers: number[];
+    is_mention: boolean;
+    sources: { short_name: string; display_name: string; full_title: string | null; year: number | null };
+  }>;
+  herb_ups_listings?: Array<{
+    list_name: string;
+    region_note: string | null;
+    sources: { display_name: string; full_title: string | null; year: number | null };
   }>;
   herb_secondary_actions: Array<{ secondary_actions: SecondaryAction }>;
   herb_constituents?: Array<{
@@ -916,6 +933,22 @@ function HerbDetailPanel({
             );
           })()}
           {/* UPS conservation status */}
+          {!herb.ups_status && (herb.herb_ups_listings?.length ?? 0) > 0 && (() => {
+            const l = herb.herb_ups_listings![0];
+            return (
+              <div className="flex justify-end mt-1.5">
+                <a
+                  href="https://unitedplantsavers.org/species-at-risk-list/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`Listed on the United Plant Savers ${l.list_name} list${l.region_note ? ` (${l.region_note})` : ''} as printed in ${l.sources.display_name}, ${l.sources.full_title ?? ''}${l.sources.year ? ` (${l.sources.year})` : ''}. The current UpS list may differ.`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-sm font-medium transition-colors border-gray-300 bg-gray-50 text-gray-600 hover:border-gray-500"
+                >
+                  🌿 UpS {l.sources.year ?? ''} {l.list_name}
+                </a>
+              </div>
+            );
+          })()}
           {herb.ups_status && (() => {
             const statusConfig = {
               critical: {
@@ -934,7 +967,11 @@ function HerbDetailPanel({
                 title: 'IN REVIEW: The In Review list contains native plants that have significant known medicinal, edible, and/or ornamental uses that have been recommended through our membership or the UpS Board. We will review and, if necessary, score these plants for consideration for the At-Risk and Critical listing. We advise caution and careful consideration when using these plants for either personal or commercial use.',
               },
             };
-            const { label, className, title } = statusConfig[herb.ups_status];
+            const { label, className, title: baseTitle } = statusConfig[herb.ups_status];
+            const bookListing = herb.herb_ups_listings?.[0];
+            const title = bookListing
+              ? `${baseTitle}\n\n${bookListing.sources.display_name} (${bookListing.sources.year ?? ''}) printed this plant on the UpS ${bookListing.list_name} list${bookListing.region_note ? ` (${bookListing.region_note})` : ''}.`
+              : baseTitle;
             return (
               <div className="flex justify-end mt-1.5">
                 <a
@@ -1026,7 +1063,7 @@ function HerbDetailPanel({
           ...(flowchartRefs.length > 0 ? [{ key: 'flowcharts' as const, label: 'Flowcharts', pink: false }] : []),
           ...(profiles.length > 0 ? [{ key: 'constituentProfile' as const, label: 'Constituents', pink: false }] : []),
           ...(((herb.herb_constituents?.length ?? 0) > 0 || herb.herb_menstruum) ? [{ key: 'constituents' as const, label: 'General Constituents', pink: false }] : []),
-          ...((((herb.disorder_action_herbs?.length ?? 0) > 0) || ((herb.disorder_specific_remedies?.length ?? 0) > 0)) ? [{ key: 'disorders' as const, label: 'Disorders', pink: false }] : []),
+          ...((((herb.disorder_action_herbs?.length ?? 0) > 0) || ((herb.disorder_specific_remedies?.length ?? 0) > 0) || ((herb.disorder_formulary_herbs?.length ?? 0) > 0)) ? [{ key: 'disorders' as const, label: 'Disorders', pink: false }] : []),
           ...((duiYaoPairs.length > 0 || herbPairs.length > 0) ? [{ key: 'pairings' as const, label: 'Pairings', pink: false }] : []),
           ...((MM_MATERIA_MEDICA[herb.id] || MM_HERBAL_TINCTURES[herb.id]) ? [{ key: 'mmMateriaMedica' as const, label: 'Michael Moore', pink: false }] : []),
           ...((CONTRAINDICATIONS[herb.id] || (herb.herb_drug_interactions?.length ?? 0) > 0) ? [{ key: 'contraindications' as const, label: 'Drug Interactions', pink: true }] : []),
@@ -1273,7 +1310,10 @@ function HerbDetailPanel({
                                 {strengths[0].replace('_', ' ')}
                               </span>
                             )}
-                            {entries.some((e) => e.sources) && <PPBadge className="self-center" />}
+                            {entries.some((e) => e.sources?.short_name === 'priest_priest') && <PPBadge className="self-center" />}
+                            {[...new Map(entries.filter((e) => e.sources && e.sources.short_name !== 'priest_priest').map((e) => [e.sources!.short_name, e.sources!])).values()].map((src) => (
+                              <SourceBadge key={src.short_name} source={src} className="self-center" />
+                            ))}
                           </div>
                           {noteLines.map((n, i) => (
                             <p key={i} className="text-xs text-gray-500 mt-0.5 pl-4">
@@ -1281,6 +1321,21 @@ function HerbDetailPanel({
                               {n.text}
                             </p>
                           ))}
+                          {(() => {
+                            // Book text for this herb under this action, per body system
+                            const sysName = new Map(entries.filter((e) => e.body_systems).map((e) => [e.body_systems!.id, e.body_systems!.name]));
+                            const book = (herb.body_system_formulary_herbs ?? []).filter((r) => r.primary_action_id === action.id && r.description && sysName.has(r.body_system_id));
+                            const distinct = [...new Map(book.map((r) => [r.description!, r])).values()];
+                            return distinct.map((r, i) => (
+                              <p key={`book-${i}`} className="text-xs text-gray-500 mt-0.5 pl-4 flex items-baseline gap-1.5">
+                                <SourceBadge source={r.sources} className="shrink-0 self-center" />
+                                <span>
+                                  {sysName.size > 1 && <span className="font-medium text-gray-600">{formatSystemName(sysName.get(r.body_system_id)!)}: </span>}
+                                  {r.description}
+                                </span>
+                              </p>
+                            ));
+                          })()}
                         </li>
                       );
                     })}
@@ -1352,7 +1407,7 @@ function HerbDetailPanel({
           {sectionsOpen.sourceNotes && (() => {
             const SECTION_ORDER = [
               'special_characteristics', 'individual_indications', 'combinations_technique',
-              'summary', 'clinical_use', 'energetics', 'traditional_use',
+              'summary', 'clinical_use', 'energetics', 'traditional_use', 'formulary_tonic',
             ];
             const SECTION_LABELS: Record<string, string> = {
               special_characteristics: 'Clinical Profile',
@@ -1362,6 +1417,7 @@ function HerbDetailPanel({
               clinical_use: 'Clinical Use',
               energetics: 'Energetics',
               traditional_use: 'Traditional Use',
+              formulary_tonic: 'Herbal Tonic Profile',
             };
             const bySource = new Map<number, SourceNote[]>();
             (herb.herb_source_notes ?? []).forEach((note) => {
@@ -1817,7 +1873,8 @@ function HerbDetailPanel({
 
       {/* Disorders */}
       {((herb.disorder_action_herbs?.length ?? 0) > 0 ||
-        (herb.disorder_specific_remedies?.length ?? 0) > 0) && (
+        (herb.disorder_specific_remedies?.length ?? 0) > 0 ||
+        (herb.disorder_formulary_herbs?.length ?? 0) > 0) && (
         <div ref={(el) => { sectionRefs.current.disorders = el; }}>
           <SectionHeader title="Used for Disorders" open={sectionsOpen.disorders} onToggle={() => toggleSection('disorders')} />
           {sectionsOpen.disorders && (
@@ -1828,6 +1885,7 @@ function HerbDetailPanel({
                   actions: PrimaryAction[];
                   specificRemedy?: string;
                   ppRemedy?: string;
+                  formulary?: { tiers: number[]; mention: boolean; source: NonNullable<HerbData['disorder_formulary_herbs']>[number]['sources'] };
                 }>();
                 herb.disorder_action_herbs?.forEach((item) => {
                   if (!disorderMap.has(item.disorders.id)) {
@@ -1846,11 +1904,17 @@ function HerbDetailPanel({
                     entry.specificRemedy = item.description;
                   }
                 });
+                herb.disorder_formulary_herbs?.forEach((item) => {
+                  if (!disorderMap.has(item.disorders.id)) {
+                    disorderMap.set(item.disorders.id, { disorder: item.disorders, actions: [] });
+                  }
+                  disorderMap.get(item.disorders.id)!.formulary = { tiers: item.tiers, mention: item.is_mention, source: item.sources };
+                });
                 // Disorders in the same body system that only share an identical P&P note collapse into one line
                 const sorted = Array.from(disorderMap.values()).sort((a, b) => a.disorder.name.localeCompare(b.disorder.name));
                 const groups = new Map<string, typeof sorted>();
                 for (const item of sorted) {
-                  const key = !item.specificRemedy && item.actions.length === 0 && item.ppRemedy
+                  const key = !item.specificRemedy && item.actions.length === 0 && item.ppRemedy && !item.formulary
                     ? `pp:${item.disorder.body_systems.id}:${item.ppRemedy.trim()}`
                     : `d:${item.disorder.id}`;
                   const list = groups.get(key) ?? [];
@@ -1910,6 +1974,16 @@ function HerbDetailPanel({
                         <p className="text-xs text-gray-500 mt-0.5 pl-4 flex items-baseline gap-1.5">
                           <PPBadge className="shrink-0 self-center" />
                           <span>{first.ppRemedy}</span>
+                        </p>
+                      )}
+                      {first.formulary && (
+                        <p className="text-xs text-gray-500 mt-0.5 pl-4 flex items-baseline gap-1.5">
+                          <SourceBadge source={first.formulary.source} className="shrink-0 self-center" />
+                          <span>
+                            {first.formulary.tiers.length > 0
+                              ? first.formulary.tiers.map((t) => ['', 'Tier 1 tonic', 'Tier 2 specific', 'Tier 3 corollary', 'Tier 4 vehicle'][t]).join(', ')
+                              : first.formulary.mention ? 'Named in the text (no tier given)' : 'Described (no tier given)'}
+                          </span>
                         </p>
                       )}
                     </li>
@@ -2839,7 +2913,11 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
             body_system_note,
             relative_strength,
             source_id,
-            sources ( display_name )
+            sources ( short_name, display_name, full_title, year )
+          ),
+          body_system_formulary_herbs (
+            primary_action_id, body_system_id, description,
+            sources ( short_name, display_name, full_title, year )
           ),
           disorder_action_herbs (
             disorders ( *, body_systems (*) ),
@@ -2849,6 +2927,16 @@ export function HerbView({ selectedHerbId, onHerbIdChange, onHerbClick, onAction
             disorders ( *, body_systems (*) ),
             description,
             source_id
+          ),
+          disorder_formulary_herbs (
+            disorders ( *, body_systems (*) ),
+            tiers,
+            is_mention,
+            sources ( short_name, display_name, full_title, year )
+          ),
+          herb_ups_listings (
+            list_name, region_note,
+            sources ( display_name, full_title, year )
           ),
           herb_secondary_actions ( secondary_actions (*) ),
           herb_source_notes (

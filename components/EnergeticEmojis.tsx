@@ -26,6 +26,31 @@ export function PPBadge({ className }: { className?: string }) {
   );
 }
 
+const SOURCE_BADGE_STYLE: Record<string, { short: string; cls: string }> = {
+  hoffmann:        { short: 'Hoffmann',   cls: 'bg-sky-100 text-sky-700 border-sky-200' },
+  bellebuono:      { short: 'Bellebuono', cls: 'bg-rose-100 text-rose-700 border-rose-200' },
+  pizzorno_murray: { short: 'P&M',        cls: 'bg-indigo-100 text-indigo-700 border-indigo-200' },
+};
+
+// Small book badge for content from a herbal.sources row; tooltip names the book.
+export function SourceBadge({ source, className }: {
+  source: { short_name: string; display_name: string; full_title: string | null; year: number | null } | undefined;
+  className?: string;
+}) {
+  if (!source) return null;
+  const style = SOURCE_BADGE_STYLE[source.short_name] ?? { short: source.display_name, cls: 'bg-gray-100 text-gray-700 border-gray-200' };
+  const tip = `${source.display_name}${source.full_title ? ` - ${source.full_title}` : ''}${source.year ? ` (${source.year})` : ''}`;
+  return (
+    <span className={`relative inline-block group/src cursor-help${className ? ` ${className}` : ''}`}>
+      <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${style.cls}`}>{style.short}</span>
+      <span className="pointer-events-none absolute right-full top-1/2 -translate-y-1/2 mr-1.5 px-2 py-1 rounded bg-gray-800 text-white text-xs whitespace-nowrap opacity-0 group-hover/src:opacity-100 transition-opacity z-[200]">
+        {tip}
+        <span className="absolute left-full top-1/2 -translate-y-1/2 border-4 border-transparent border-l-gray-800" />
+      </span>
+    </span>
+  );
+}
+
 function EmojiTip({ emoji, label, inferred }: { emoji: string; label: string; inferred?: boolean }) {
   return (
     <span className={`relative inline-block group/etip${inferred ? ' opacity-40' : ''}`}>
