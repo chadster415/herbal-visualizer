@@ -371,6 +371,15 @@ SYNONYM_MAP = {
     'tussilago farfara':     ['tussilago farfara'],
     'uncaria rhynchophylla': [],
     'urginea maritima':      ['urginea maritima'],
+    # Bellebuono formulary herbs (migration 570)
+    'aralia nudicaulis':     ['aralia nudicaulis'],   # Wild Sarsaparilla
+    'cubeba':                ['piper cubeba'],        # Cubeb
+    'impatiens':             ['impatiens capensis'],  # Jewelweed
+    'pygeum africanum':      ['prunus africana'],     # Pygeum (capsule/powder-only entry)
+    'ruscus aculeatus':      ['ruscus aculeatus'],    # Butcher's Broom
+    'pistacia lentiscus':    [],  # Mastic - confirmed absent from MM
+    'griffonia simplicifolia': [],  # Griffonia - confirmed absent from MM
+    'glycine max':           [],  # Soy - confirmed absent from MM
 }
 
 

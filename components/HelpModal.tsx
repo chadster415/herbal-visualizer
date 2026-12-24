@@ -9,6 +9,7 @@ import {
   CalculatorIcon,
   ClipboardDocumentListIcon,
   FireIcon,
+  FunnelIcon,
   LinkIcon,
   MagnifyingGlassIcon,
   MapIcon,
@@ -139,6 +140,12 @@ const features: Feature[] = [
   },
   {
     icon: <MagnifyingGlassIcon className="w-5 h-5 text-green-700" />,
+    title: 'Search Everything',
+    description:
+      'One search box across the whole app (magnifying glass button, or Cmd+F). Results are grouped by where they come from: herbs, actions, body systems, disorders, herbs by indication, flowcharts, recipes, class notes topics, your inventory, herb-drug interactions, constituents, supplements, flower essences, and mentions in the text of class notes, clinical references, and disorder notes. Each result links to its section, and the results stay until you clear them.',
+  },
+  {
+    icon: <FunnelIcon className="w-5 h-5 text-green-700" />,
     title: 'Filter Herbs',
     description:
       "Search and filter the full herb database by name, body system, therapeutic action, energetics, TCM herbs, and more. Select a result to jump directly to that herb's detail page.",

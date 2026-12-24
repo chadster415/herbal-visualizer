@@ -3,6 +3,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { ArrowRightCircleIcon } from '@heroicons/react/20/solid';
 import type { FlowchartHerbTerm } from '@/lib/flowcharts';
+import { escapeRegExp } from '@/lib/text';
 
 // Shared by every flowchart component: turns herb names in text into links,
 // and [[slug#nodeKey|Label]] into links to another flowchart.
@@ -28,10 +29,6 @@ function parseChartLink(token: string) {
 
 export function useFlowchartText() {
   return useContext(FlowchartTextContext);
-}
-
-function escapeRegExp(s: string) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export function FlowchartTextProvider({

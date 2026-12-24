@@ -29,6 +29,8 @@ import { FlowerEssenceQuizModal } from '@/components/FlowerEssenceQuizModal';
 import { ClassQuizModal } from '@/components/ClassQuizModal';
 import { MentalPictureModal } from '@/components/MentalPictureModal';
 import { FlowchartModal, type FlowchartTarget } from '@/components/FlowchartModal';
+import { UberSearchModal } from '@/components/UberSearchModal';
+import type { SearchTarget } from '@/lib/uber-search';
 import { useModalState } from '@/lib/useModalState';
 import {
   AcademicCapIcon,
@@ -94,7 +96,7 @@ export default function Home() {
     function handleKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
         e.preventDefault();
-        setHerbFilterOpen(true);
+        setUberSearchOpen(true);
       }
       if (e.key === 'Escape') closeAll();
     }
@@ -144,9 +146,12 @@ export default function Home() {
     loginOpen, setLoginOpen,
     mentalPictureOpen, setMentalPictureOpen,
     flowchartOpen, setFlowchartOpen,
+    uberSearchOpen, setUberSearchOpen,
     openDropdown, setOpenDropdown,
     closeAll,
   } = useModalState();
+  // Inventory search term handed over from Search Everything; `n` makes repeat requests fire again.
+  const [inventorySearch, setInventorySearch] = useState<{ term: string; n: number } | null>(null);
   const [pairingsInitialFocusId, setPairingsInitialFocusId] = useState<number | null>(null);
   const [flowchartTarget, setFlowchartTarget] = useState<FlowchartTarget | null>(null);
   const [flowchartFromIntake, setFlowchartFromIntake] = useState(false);
@@ -325,6 +330,10 @@ export default function Home() {
     pushAndNavigate({ viewMode: 'class_notes', selectedHerbId: null, selectedActionId: null, selectedSystemId: null, selectedDisorderId: null, selectedAilmentKeyword: null });
   };
 
+  const handleAilmentKeywordClick = (keyword: string) => {
+    pushAndNavigate({ viewMode: 'class_notes', selectedHerbId: null, selectedActionId: null, selectedSystemId: null, selectedDisorderId: null, selectedAilmentKeyword: keyword });
+  };
+
   const handleRecipeClick = (recipeId: number, bodySystemId: number) => {
     pushAndNavigate({ viewMode: 'system', selectedHerbId: null, selectedActionId: null, selectedSystemId: bodySystemId, selectedDisorderId: null, selectedRecipeId: recipeId });
   };
@@ -400,6 +409,26 @@ export default function Home() {
     const herb = data?.[0];
     if (herb) {
       pushAndNavigate({ viewMode: 'herb', selectedHerbId: herb.id, selectedActionId, selectedSystemId: null, selectedDisorderId: null });
+    }
+  };
+
+  // Search Everything result -> the existing handler for that section.
+  const handleSearchNavigate = (target: SearchTarget) => {
+    setUberSearchOpen(false);
+    switch (target.kind) {
+      case 'herb': return handleHerbClick(target.herbId);
+      case 'action': return handleActionClick(target.actionId);
+      case 'system': return handleSystemClick(target.systemId);
+      case 'disorder': return handleDisorderClick(target.disorderId, target.systemId);
+      case 'recipe': return handleRecipeClick(target.recipeId, target.systemId);
+      case 'supplement': return handleSupplementClick(target.supplementId);
+      case 'essence': return handleEssenceClick(target.essenceId);
+      case 'soulCondition': return handleSoulConditionClick(target.category);
+      case 'flowchart': return handleFlowchartNodeClick(target.slug, target.nodeKey);
+      case 'classNotes': return handleAilmentKeywordClick(target.keyword);
+      case 'inventory':
+        setInventorySearch((prev) => ({ term: target.herbName, n: (prev?.n ?? 0) + 1 }));
+        return pushAndNavigate({ viewMode: 'inventory', selectedHerbId: null, selectedActionId: null, selectedSystemId: null, selectedDisorderId: null });
     }
   };
 
@@ -825,13 +854,24 @@ export default function Home() {
                 <QuestionMarkCircleIcon className="w-8 h-8" />
               </button>
             </div>
-            {/* Filter Herbs — prominent search button */}
-            <button
-              onClick={() => setHerbFilterOpen(true)}
-              className="px-5 py-3 rounded-lg font-medium transition-all bg-white text-green-800 hover:bg-green-100 border-2 border-green-400 shadow-md flex items-center gap-2 whitespace-nowrap"
-            >
-              <MagnifyingGlassIcon className="w-5 h-5" /> <span className="hidden sm:inline">Filter Herbs</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {/* Search Everything (also Cmd/Ctrl+F) */}
+              <button
+                onClick={() => setUberSearchOpen(true)}
+                className="p-3 rounded-lg transition-all bg-white text-green-800 hover:bg-green-100 border-2 border-green-400 shadow-md"
+                title="Search everything (⌘F)"
+                aria-label="Search everything"
+              >
+                <MagnifyingGlassIcon className="w-5 h-5" />
+              </button>
+              {/* Filter Herbs */}
+              <button
+                onClick={() => setHerbFilterOpen(true)}
+                className="px-5 py-3 rounded-lg font-medium transition-all bg-white text-green-800 hover:bg-green-100 border-2 border-green-400 shadow-md flex items-center gap-2 whitespace-nowrap"
+              >
+                <FunnelIcon className="w-5 h-5" /> <span className="hidden sm:inline">Filter Herbs</span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -845,6 +885,7 @@ export default function Home() {
         {isInventoryMode && (
           <InventoryView
             onInventoryChange={setUserInventory}
+            searchRequest={inventorySearch}
           />
         )}
         <div className={viewMode !== 'herb' && viewMode !== 'pairings' ? 'hidden' : ''}>
@@ -889,7 +930,7 @@ export default function Home() {
             cycleGoal={systemCycleGoal}
             onCycleGoalChange={setSystemCycleGoal}
             onClassNotesClick={handleClassNotesClick}
-            onAilmentKeywordClick={(keyword) => pushAndNavigate({ viewMode: 'class_notes', selectedHerbId: null, selectedActionId: null, selectedSystemId: null, selectedDisorderId: null, selectedAilmentKeyword: keyword })}
+            onAilmentKeywordClick={handleAilmentKeywordClick}
             onSystemClick={handleSystemClick}
             onActionNameClick={handleActionNameClick}
             userInventory={userInventory}
@@ -1003,6 +1044,13 @@ export default function Home() {
         }}
         userInventory={userInventory}
         isLoggedIn={isLoggedIn}
+      />
+      <UberSearchModal
+        isOpen={uberSearchOpen}
+        onClose={() => setUberSearchOpen(false)}
+        onNavigate={handleSearchNavigate}
+        isLoggedIn={isLoggedIn}
+        userInventory={userInventory}
       />
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
       <LoginModal isOpen={loginOpen} onClose={() => setLoginOpen(false)} />

@@ -3,6 +3,7 @@
 // user_locations, user_inventory_usage (migration 500).
 
 import { supabase } from '@/lib/supabase';
+import { fetchAllRows } from '@/lib/fetch-all-rows';
 
 // ─── Preparations, cuts, units ───────────────────────────────────────────────
 
@@ -329,19 +330,6 @@ export function buildInventoryMap(
     m.set(row.herb_id, { in_stock: row.in_stock, notes: [summary, notes].filter(Boolean).join('\n\n') });
   }
   return m;
-}
-
-/** Fetch every row of a per-user table, paging past Supabase's 1000-row cap. */
-export async function fetchAllRows<T>(table: string, columns: string): Promise<T[]> {
-  const pageSize = 1000;
-  const out: T[] = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase.from(table).select(columns).order('id').range(from, from + pageSize - 1);
-    if (error) throw new Error(error.message);
-    out.push(...((data ?? []) as T[]));
-    if (!data || data.length < pageSize) break;
-  }
-  return out;
 }
 
 export async function loadInventoryMap(): Promise<InventoryMap> {

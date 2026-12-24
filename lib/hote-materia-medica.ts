@@ -162,4 +162,5 @@ export const HOTE_MATERIA_MEDICA: Record<number, { min: number; max: number }> =
   2618: { min: 10, max: 40 }, // Sticta / Lungwort (Lobaria pulmonaria) - 1:5 dry; Tilgner lists it as Sticta pulmonaria
   2626: { min: 10, max: 60 }, // Beth Root (Trillium spp.) - 1:1 fresh; as necessary every 15 min, max 360 drops/24 h
   2639: { min: 10, max: 60 }, // Bee Balm (Monarda fistulosa) - verified from photo
+  2781: { min: 10, max: 50 }, // Butcher's Broom (Ruscus aculeatus) - 1:5 dry liquid extract, 1-3x per day
 };

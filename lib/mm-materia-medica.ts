@@ -540,7 +540,7 @@ export const MM_MATERIA_MEDICA: Record<number, string> = {
   Dry Root, 1:5, 60% alcohol] 30-90 drops in cup of warm water.
   STATUS : W/A`,
 
-  // Kelp (Fucus vesiculosus)
+  // Bladderwrack (Fucus vesiculosus)
   118: `FUCUS  (Bladderwrack, seawrack)
   WHOLE PLANT. Cold Infusion, 2-4 ounces. Capsules, #00, 1-2, both to 2X a day.
   STATUS : W/C`,
@@ -1524,5 +1524,59 @@ export const MM_MATERIA_MEDICA: Record<number, string> = {
   RHIZOME/ROOT.  Tincture [FRESH 1:2,DRY 1:5,60% alcohol], 15-45 drops, to 4X
   a day.  The dried leaves make a tasty simple tea.
   STATUS : W/C`,
+
+  // Blueberry (Vaccinium corymbosum)
+  2765: `VACCINIUM  (Blueberry, Huckleberry, Bilberry, Whortleberry, etc.)
+  LEAVES.  Standard Infusion of recent herb, 3-4 ounces, to 3X a day.
+  STATUS : W/C`,
+
+  // Strawberry (Fragaria x ananassa)
+  2766: `FRAGARIA  (Strawberry)
+  HERB.  Standard Infusion as needed.
+  STATUS : W/C`,
+
+  // Star Anise (Illicium verum)
+  2770: `ILLICIUM  (Star Anise)
+  SEEDS. Same as Cardamom. For a tea, Standard Infusion, 2-4 ounces, ad lib.
+  STATUS : C`,
+
+  // Allspice (Pimenta dioica)
+  2772: `PIMENTA  (Allspice)
+  SEED.  The tea as a simple infusion.
+  STATUS : W/C`,
+
+  // Wild Sarsaparilla (Aralia nudicaulis)
+  2776: `ARALIA NUDICAULIS  ("American Sarsaprilla")
+  ROOT. Cold Infusion 2-4 ounces. Tincture [1:5, 60% alc.] 15-30 drops, both
+  to 3X a day.
+  STATUS : W/A`,
+
+  // Pygeum (Prunus africana)
+  2778: `PYGEUM AFRICANUM  (Prunus africana)
+  BARK. 2-6 grams a day, taken in capsules or mixed with enough honey to make
+  into "pills" and eaten.  The whole bark is hard to find in commerce, the
+  European pharmaceutical preparations are easy to find in American health
+  food stores...a far more expensive format...and GUARANTEED to "taint" it for
+  urologists.
+  STATUS : U`,
+
+  // Cubeb (Piper cubeba)
+  2779: `CUBEBA (Piper cubeba,  Cubeb Berries)
+  UNRIPE FRUIT. Tincture [1:5, 80% alcohol] 10-30 drops.  Capsules, #00, 1-3.
+  To 3X a day, for up to a week.
+  STATUS : W/LA/C`,
+
+  // Butcher's Broom (Ruscus aculeatus)
+  2781: `RUSCUS ACULEATUS  (Butcher's Broom)
+  ROOT/RHIZOME.  Fresh Tincture [1:2] 30-60 drops, 3X a day. Pharmaceutical
+  preps (European) are easier to get than the crude drug...and more reliable
+  for chronic venous congestion.
+  STATUS : W/LA/C`,
+
+  // Jewelweed (Impatiens capensis)
+  2782: `IMPATIENS  (Jewel Weed, Touch-Me-Not)
+  FRESH PLANT. Fresh juice for topical use, Fresh Plant Tincture [1:2], both
+  as needed.
+  STATUS : W/LA`,
 
 };

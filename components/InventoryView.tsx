@@ -10,8 +10,9 @@ import {
   type ItemRow, type LocationRow, type UsageRow, type InventoryMap, type ReorderInfo,
   buildLocationPaths, descendantIds, buildInventoryMap, computeReorder, defaultUnitFor, defaultDoseUnitFor,
   itemLabel, itemAmount, isItemInStock, toBase, formatAmount, formatShortDate, todayDateString,
-  normalizeItem, normalizeUsage, fetchAllRows, SOON_WINDOW_DAYS,
+  normalizeItem, normalizeUsage, SOON_WINDOW_DAYS,
 } from '@/lib/inventory';
+import { fetchAllRows } from '@/lib/fetch-all-rows';
 import type { ReactNode } from 'react';
 import { PrepIcon, HerbThumb } from '@/components/PrepIcon';
 
@@ -31,6 +32,8 @@ interface BaseEntry { in_stock: boolean; notes: string }
 
 interface InventoryViewProps {
   onInventoryChange?: (inventory: InventoryMap) => void;
+  /** Prefill the herb search (from Search Everything); `n` makes repeat requests fire again. */
+  searchRequest?: { term: string; n: number } | null;
 }
 
 type ViewKind = 'herbs' | 'items';
@@ -378,7 +381,7 @@ type EditTarget =
   | { kind: 'new-item'; herbId: number }
   | { kind: 'usage'; herbId: number; preparation: Preparation };
 
-export function InventoryView({ onInventoryChange }: InventoryViewProps) {
+export function InventoryView({ onInventoryChange, searchRequest }: InventoryViewProps) {
   const [herbs, setHerbs] = useState<HerbRow[]>([]);
   const [base, setBase] = useState<Map<number, BaseEntry>>(new Map());
   const [items, setItems] = useState<ItemRow[]>([]);
@@ -391,7 +394,8 @@ export function InventoryView({ onInventoryChange }: InventoryViewProps) {
   const [savedHerbs, setSavedHerbs] = useState<Set<number>>(new Set());
   const [userId, setUserId] = useState<string | null>(null);
 
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(searchRequest?.term ?? '');
+  useEffect(() => { if (searchRequest) setSearchTerm(searchRequest.term); }, [searchRequest]);
   const [view, setView] = useState<ViewKind>('herbs');
   const [inStockOnly, setInStockOnly] = useState(false);
   const [prepFilter, setPrepFilter] = useState<Preparation | ''>('');

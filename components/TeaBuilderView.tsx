@@ -10,7 +10,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { nameWithPart } from '@/lib/plant-part';
 import { RecipeBookmarkButton } from './RecipeBookmarkButton';
-import { fetchAllRows, isItemInStock, normalizeItem, ITEM_COLUMNS, type ItemRow } from '@/lib/inventory';
+import { isItemInStock, normalizeItem, ITEM_COLUMNS, type ItemRow } from '@/lib/inventory';
+import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { fmt } from '@/lib/tea-dosing';
 import {
   ROLES, ROLE_INFO, SEASONS, SEASON_INFO,
